@@ -1,32 +1,12 @@
-import { app, BrowserWindow, screen } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
-import { WIN } from '../shared/layout'
+import { normalBounds } from './placement'
 import type { Settings } from './settings'
 
-const W = WIN.w
-const H = WIN.h
-const MARGIN = 16
-
-/** Posição salva, presa dentro da área visível (o monitor pode ter sido desconectado). */
-function placement(s: Settings): { x: number; y: number } {
-  const area = (
-    s.x == null || s.y == null
-      ? screen.getPrimaryDisplay()
-      : screen.getDisplayMatching({ x: s.x, y: s.y, width: W, height: H })
-  ).workArea
-  const x = s.x ?? area.x + area.width - W - MARGIN
-  const y = s.y ?? area.y + area.height - H - MARGIN
-  return {
-    x: Math.min(Math.max(x, area.x), area.x + area.width - W),
-    y: Math.min(Math.max(y, area.y), area.y + area.height - H)
-  }
-}
-
+/** Abre no lugar do widget solto; no modo barra de tarefas, `createPlacement(...).apply()` a leva para a faixa. */
 export function createWindow(settings: Settings): BrowserWindow {
   const win = new BrowserWindow({
-    width: W,
-    height: H,
-    ...placement(settings),
+    ...normalBounds(settings),
     transparent: true,
     backgroundColor: '#00000000',
     frame: false,

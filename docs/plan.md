@@ -127,3 +127,18 @@ Ver `docs/superpowers/specs/2026-12-16-card-tema-claude-design.md`. Mudanças: j
 - Em reunião = microfone ou câmera abertos. Entrar é na hora, e sair só acontece depois de 5 s. A câmera não tem tolerância.
 - `overlayFor` decide a camada: reunião (headset), música (fone) ou nada. Nunca as duas. Numa troca, o acessório que sai sobe antes de o outro descer.
 - A luz "no ar" é HTML/CSS no card e aparece também no compacto e com o boneco escondido. A webcam é um objeto de cenário no canto reservado (`LEFT_RESERVE`) e cai e quica ao chegar. A haste do headset passa por trás dos objetos que o boneco segura.
+
+## Contas: decisões (2026-12-16)
+- Design em `docs/superpowers/specs/2026-12-16-contas-claude-design.md`, plano em `docs/superpowers/plans/2026-12-16-contas-claude.md`.
+- Conta = pasta de configuração com `.credentials.json`: `~/.claude`, `~/.claude-*` e as adicionadas pela bandeja (`extraAccounts`). O nome é o nome da pasta.
+- Uma ativa por vez, salva em `account`. Começa pela `.claude`. Se a pasta salva some, segue a primeira disponível sem apagar a preferência.
+- Cada `settings.json` recebe o hook com a própria pasta no comando, e o hook a manda em `config_dir`. O main filtra os eventos pela conta ativa. Hook antigo, sem a pasta, conta como `.claude` e deixa o item da integração desmarcado até reinstalar.
+- O nome da conta viaja no `UsageSnapshot`, junto com os números da mesma consulta. Só aparece com mais de uma conta.
+- O menu da bandeja é montado a cada clique direito (`popUpContextMenu`), para a lista de contas e o estado da integração estarem sempre atuais.
+
+## Barra de tarefas: decisões (2026-12-16)
+- Design em `docs/superpowers/specs/2026-12-16-modo-barra-de-tarefas-design.md`, plano em `docs/superpowers/plans/2026-12-16-modo-barra-de-tarefas.md`.
+- O Windows 11 não tem deskbands, e `SetParent` no `Shell_TrayWnd` é frágil. A faixa é uma janela transparente sempre por cima, do tamanho da barra de tarefas do monitor principal, que volta para cima dela a cada 500 ms.
+- Em tela cheia a faixa some: o PowerShell da música e da reunião pergunta `SHQueryUserNotificationState` a cada 1 s, só com o modo ligado.
+- A pixel art usa a maior escala inteira em pixels de tela que cabe na altura da barra. Os bonecos não andam: cada um fica no seu lugar, com a animação do estado. O parado fica na cadeira de praia.
+- Sem posição salva, a faixa fica colada ao ícone do app na bandeja. A posição salva é a borda direita, para a pílula não pular quando os bonecos somem. O Windows não diz onde acabam os ícones dos apps: numa barra cheia, o usuário arrasta.

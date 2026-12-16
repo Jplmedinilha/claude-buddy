@@ -173,6 +173,21 @@ describe('createUsagePoller', () => {
     poller.stop()
   })
 
+  it('descarta a resposta que chega depois do stop() (trocou de conta no meio da consulta)', async () => {
+    vi.useFakeTimers()
+    let answer: (r: FetchResult) => void = () => {}
+    const snaps: UsageSnapshot[] = []
+    const poller = createUsagePoller({
+      onSnapshot: (s) => snaps.push(s),
+      readToken: () => 'tok',
+      fetchUsage: () => new Promise<FetchResult>((resolve) => (answer = resolve))
+    })
+    poller.stop()
+    answer(ok)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(snaps).toEqual([])
+  })
+
   it('para de consultar depois de stop()', async () => {
     const { fetchUsage, poller } = setup([])
     await vi.advanceTimersByTimeAsync(0)

@@ -227,11 +227,11 @@ export class Stage {
       this.endScene(now)
       changed = true
     }
-    if (!this.scene && this.lively()) {
+    if (!this.scene && this.motion && this.members.size > 0) {
       if (now >= this.nextShuffleAt) {
         this.nextShuffleAt = now + this.between(SHUFFLE_PAUSE_MS)
         changed = this.shuffle() || changed
-      } else if (now >= this.nextSceneAt) {
+      } else if (now >= this.nextSceneAt && this.lively()) {
         const kinds = this.shuffled<SceneKind>(['help', 'hold', 'toast'])
         if (kinds.some((k) => this.startScene(k, now))) changed = true
         else this.nextSceneAt = now + RETRY_MS
@@ -307,9 +307,12 @@ export class Stage {
     return { spot: this.places.rest[home], anim: home === 'perch' ? 'perched' : 'idle', flip: home === 'chair2', sync: false }
   }
 
-  /** Lugares de descanso que valem agora: sozinho, ele fica na cadeira de sempre, como antes. */
+  /**
+   * Lugares de descanso que valem agora. Sozinho, a cadeira de sempre e a beirada do card (a segunda cadeira só aparece
+   * com companhia): de vez em quando ele levanta e vai sentar na beirada, e depois volta.
+   */
   private restIds(): readonly RestId[] {
-    return this.members.size >= 2 ? REST_IDS : ['chair']
+    return this.members.size >= 2 ? REST_IDS : ['chair', 'perch']
   }
 
   private deskSpan(i: number): Span {
@@ -382,6 +385,7 @@ export class Stage {
 
   // ---------- cenas ----------
 
+  /** Cenas precisam de dois. Trocar de lugar, não: sozinho ele também anda de vez em quando. */
   private lively(): boolean {
     return this.motion && this.members.size >= 2
   }

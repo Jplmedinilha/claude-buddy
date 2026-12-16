@@ -1,17 +1,27 @@
 import { ipcMain, screen, type BrowserWindow } from 'electron'
-import { saveSettings, type Settings } from './settings'
+import type { Placement } from './placement'
+import type { Settings } from './settings'
 
 /**
- * Cliques na área transparente passam para as janelas de trás; só o card captura o mouse.
+ * Cliques na área transparente passam para as janelas de trás; só o card (ou a pílula da faixa) captura o mouse.
  * O arrasto é manual (o main segue o cursor) porque regiões `app-region: drag` não emitem
  * eventos de mouse e quebrariam essa detecção.
  */
-export function createMouseControl(win: BrowserWindow, settings: Settings): { apply(): void } {
+export function createMouseControl(
+  win: BrowserWindow,
+  settings: Settings,
+  place: Pick<Placement, 'dragTo' | 'drop'>
+): { apply(): void } {
   let interactive = false
+  /**
+   * Sobre o aviso da integração, que precisa de clique mesmo no click-through. Separado de `interactive` porque o aviso
+   * fica dentro do card: sair dele para o card não pode desligar o do card.
+   */
+  let always = false
   let dragTimer: NodeJS.Timeout | null = null
 
   const apply = (): void => {
-    const ignore = settings.clickThrough || (!interactive && dragTimer == null)
+    const ignore = !always && (settings.clickThrough || (!interactive && dragTimer == null))
     win.setIgnoreMouseEvents(ignore, { forward: true })
   }
 
@@ -19,15 +29,19 @@ export function createMouseControl(win: BrowserWindow, settings: Settings): { ap
     if (dragTimer == null) return
     clearInterval(dragTimer)
     dragTimer = null
-    const [x, y] = win.getPosition()
-    Object.assign(settings, { x, y })
-    saveSettings(settings)
+    place.drop()
     apply()
   }
 
   ipcMain.on('buddy:interactive', (e, value: unknown) => {
     if (e.sender !== win.webContents || typeof value !== 'boolean') return
     interactive = value
+    apply()
+  })
+
+  ipcMain.on('buddy:interactive-always', (e, value: unknown) => {
+    if (e.sender !== win.webContents || typeof value !== 'boolean') return
+    always = value
     apply()
   })
 
@@ -42,7 +56,7 @@ export function createMouseControl(win: BrowserWindow, settings: Settings): { ap
     dragTimer = setInterval(() => {
       if (win.isDestroyed()) return stopDrag()
       const p = screen.getCursorScreenPoint()
-      win.setPosition(p.x - dx, p.y - dy)
+      place.dragTo(p.x - dx, p.y - dy)
     }, 16)
     apply()
   })

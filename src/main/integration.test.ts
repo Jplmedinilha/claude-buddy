@@ -1,8 +1,19 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { installIntegration, isIntegrationInstalled, refreshHookCopy, uninstallIntegration } from './integration'
+import { EVENTS } from '../../scripts/hooks.mjs'
+import type { Account } from '../shared/accounts'
+import {
+  commandDir,
+  installEverywhere,
+  installIntegration,
+  integrationState,
+  isIntegrationInstalled,
+  refreshHookCopy,
+  uninstallEverywhere,
+  uninstallIntegration
+} from './integration'
 
 const SONAR = { matcher: 'Read', hooks: [{ type: 'command', command: 'powershell -File sonar.ps1' }] }
 const HOOK_SOURCE = readFileSync(join(__dirname, '../../hooks/buddy-hook.js'), 'utf8')
@@ -42,6 +53,81 @@ describe('installIntegration', () => {
     writeFileSync(p.settings, '{ quebrado')
     expect(() => installIntegration(p.settings, p.hook)).toThrow(/JSON/)
     expect(readFileSync(p.settings, 'utf8')).toBe('{ quebrado')
+  })
+})
+
+describe('várias contas', () => {
+  function accounts(): { list: Account[]; hook: string } {
+    const d = mkdtempSync(join(tmpdir(), 'buddy-contas-'))
+    const list = ['.claude', '.claude-my'].map((label) => ({ dir: join(d, label), label }))
+    for (const acc of list) {
+      mkdirSync(acc.dir)
+      writeFileSync(join(acc.dir, 'settings.json'), JSON.stringify({ model: acc.label, hooks: { PreToolUse: [SONAR] } }))
+    }
+    return { list, hook: join(d, 'userData', 'buddy-hook.js') }
+  }
+  const commandsOf = (dir: string): string[] =>
+    Object.values(read(join(dir, 'settings.json')).hooks ?? {})
+      .flat()
+      .flatMap((g) => g.hooks.map((h) => h.command))
+      .filter((c) => c.includes('buddy-hook.js'))
+
+  it('instala em todas, cada uma com a própria pasta no comando, sem tocar nos hooks de terceiros', () => {
+    const { list, hook } = accounts()
+    const r = installEverywhere(list, hook)
+    expect(r.failed).toEqual([])
+    expect(r.backups).toHaveLength(2)
+    for (const acc of list) {
+      const commands = new Set(commandsOf(acc.dir))
+      expect(commands).toEqual(new Set([`node "${hook.replaceAll('\\', '/')}" "${acc.dir.replaceAll('\\', '/')}"`]))
+      expect(read(join(acc.dir, 'settings.json')).hooks?.PreToolUse).toContainEqual(SONAR)
+    }
+    expect(integrationState(list)).toBe('all')
+  })
+
+  it('remove de todas e deixa os hooks de terceiros e o resto do arquivo', () => {
+    const { list, hook } = accounts()
+    installEverywhere(list, hook)
+    uninstallEverywhere(list)
+    for (const acc of list) {
+      expect(JSON.parse(readFileSync(join(acc.dir, 'settings.json'), 'utf8'))).toEqual({ model: acc.label, hooks: { PreToolUse: [SONAR] } })
+    }
+    expect(integrationState(list)).toBe('none')
+  })
+
+  it('uma conta com settings.json inválido não impede as outras e aparece como falha', () => {
+    const { list, hook } = accounts()
+    writeFileSync(join(list[0].dir, 'settings.json'), '{ quebrado')
+    const r = installEverywhere(list, hook)
+    expect(r.failed.map((f) => f.label)).toEqual(['.claude'])
+    expect(commandsOf(list[1].dir)).toHaveLength(EVENTS.length)
+    expect(integrationState(list)).toBe('some')
+  })
+
+  it('hook antigo, sem a pasta no comando, não conta como instalado; reinstalar troca o comando', () => {
+    const { list, hook } = accounts()
+    installEverywhere(list, hook)
+    installIntegration(join(list[1].dir, 'settings.json'), hook)
+    expect(integrationState(list)).toBe('some')
+    installEverywhere(list, hook)
+    expect(integrationState(list)).toBe('all')
+    expect(new Set(commandsOf(list[1].dir))).toEqual(new Set([`node "${hook.replaceAll('\\', '/')}" "${list[1].dir.replaceAll('\\', '/')}"`]))
+  })
+
+  it('o comando com a pasta de outra conta também não conta', () => {
+    const { list, hook } = accounts()
+    installEverywhere(list, hook)
+    installIntegration(join(list[1].dir, 'settings.json'), hook, list[0].dir)
+    expect(isIntegrationInstalled(join(list[1].dir, 'settings.json'), list[1].dir)).toBe(false)
+    expect(isIntegrationInstalled(join(list[1].dir, 'settings.json'))).toBe(true)
+  })
+})
+
+describe('commandDir', () => {
+  it('acha a pasta no fim do comando, e null no comando antigo', () => {
+    expect(commandDir('node "C:/app/buddy-hook.js" "C:/Users/A/.claude-my"')).toBe('C:/Users/A/.claude-my')
+    expect(commandDir('node "C:/app/buddy-hook.js"')).toBeNull()
+    expect(commandDir('node "C:/app/outro.js" "C:/x"')).toBeNull()
   })
 })
 

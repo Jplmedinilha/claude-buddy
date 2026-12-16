@@ -1,6 +1,9 @@
 /** Janela transparente onde os bonequinhos andam: o card fica embaixo e as duas cadeiras de praia à direita dele. */
 export const WIN = { w: 600, h: 250 } as const
 
+/** Lado de um quadro da pixel art, em pixels de arte (o `ART` dos sprites). */
+export const ART_SIZE = 32
+
 export interface Rect {
   x: number
   y: number

@@ -60,16 +60,43 @@ function expectApart(s: Stage, card: Rect): void {
   }
 }
 
-describe('um boneco só (como antes)', () => {
-  it('parado fica na cadeira; trabalhando, no ponto de trabalho perto dela', () => {
+describe('um boneco só', () => {
+  it('parado começa na cadeira; trabalhando, no ponto de trabalho perto dela', () => {
     const s = stageWith(NORMAL, ['idle'])
     expect(goalOf(s, 0)).toEqual({ spot: placesFor(NORMAL).rest.chair, anim: 'idle', flip: false, sync: false })
     s.setCrew(crew('typing'), 1)
     expect(goalOf(s, 0)).toEqual({ spot: placesFor(NORMAL).work[0], anim: 'typing', flip: false, sync: false })
   })
 
-  it('nunca faz cena nem troca de lugar', () => {
-    const s = stageWith(NORMAL, ['idle'])
+  it.each([
+    ['normal', NORMAL],
+    ['compacto', COMPACT]
+  ])('%s: de vez em quando anda (parado, entre a cadeira e a beirada do card), mas nunca faz cena', (_, card) => {
+    const s = stageWith(card, ['idle'], seeded(11))
+    const places = new Set<string>()
+    for (let t = 0; t < 600_000; t += 1_000) {
+      s.tick(t)
+      arriveAll(s, t)
+      expect(s.current).toBeNull()
+      places.add(goalKey(goalOf(s, 0)))
+      expectApart(s, card)
+    }
+    expect(places).toEqual(new Set([goalKey(goalOf(stageWith(card, ['idle']), 0)), `card:${placesFor(card).rest.perch.x}:perched:0`]))
+  })
+
+  it('trabalhando, de vez em quando muda de ponto de trabalho', () => {
+    const s = stageWith(NORMAL, ['typing'], seeded(4))
+    const spots = new Set<number>()
+    for (let t = 0; t < 600_000; t += 1_000) {
+      s.tick(t)
+      spots.add(goalOf(s, 0).spot.x)
+    }
+    expect(spots.size).toBeGreaterThan(1)
+  })
+
+  it('com movimento reduzido, fica parado', () => {
+    const s = stageWith(NORMAL, ['idle'], seeded(11))
+    s.setMotion(false, 0)
     for (let t = 0; t < 600_000; t += 1_000) expect(s.tick(t)).toBe(false)
     expect(goalOf(s, 0).spot).toEqual(placesFor(NORMAL).rest.chair)
   })

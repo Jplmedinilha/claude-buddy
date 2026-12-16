@@ -2,11 +2,14 @@
 // - música: na central de mídia (a mesma do controle de volume), se o Spotify está tocando. Sem login, sem API web do
 //   Spotify, e nunca lê o nome da música;
 // - reunião: no registro de privacidade do Windows (o mesmo do ícone de "microfone em uso"), se o Teams está com o
-//   microfone ou a câmera abertos. Só os horários de início e fim do uso; nada da reunião, dos participantes ou do áudio.
+//   microfone ou a câmera abertos. Só os horários de início e fim do uso; nada da reunião, dos participantes ou do áudio;
+// - tela cheia (só no modo barra de tarefas): se algum app está em tela cheia, quando a barra de tarefas some. Só esse
+//   sim/não do Windows (`SHQueryUserNotificationState`); nada sobre qual app.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { parseMeetingLine } from '../shared/meeting'
 import { parseMediaLine } from '../shared/music'
+import { parseFullscreenLine } from '../shared/taskbar'
 import type { MediaStatus, MeetingReading } from '../shared/types'
 
 /**
@@ -21,14 +24,18 @@ import type { MediaStatus, MeetingReading } from '../shared/types'
  * Spotify não é consultado de novo: só quando o evento dele acorda o laço, ou a cada 15 s. `LastUsedTimeStop` = 0 quer
  * dizer "aberto agora"; se o Teams cair com o microfone aberto, o valor fica preso em 0, por isso confere o processo.
  *
+ * Tela cheia: também a cada 1 s. A função do shell32 é declarada com `DefinePInvokeMethod`, de novo sem `Add-Type`.
+ * Estados 2 a 4 = app em tela cheia, jogo em Direct3D ou modo apresentação.
+ *
  * Se a central de mídia não abrir, avisa `none` e segue só com a reunião (um erro na música não apaga a reunião).
- * Liga só o que o app pediu (BUDDY_MUSIC, BUDDY_MEETING). Sai sozinho se o app sumir (evento `Exited` do PID em
+ * Liga só o que o app pediu (BUDDY_MUSIC, BUDDY_MEETING, BUDDY_FULLSCREEN). Sai sozinho se o app sumir (evento `Exited` do PID em
  * BUDDY_PARENT). Sem aspas duplas: vai como argumento.
  */
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $music = $env:BUDDY_MUSIC -eq '1'
 $meeting = $env:BUDDY_MEETING -eq '1'
+$fullscreen = $env:BUDDY_FULLSCREEN -eq '1'
 $parent = Get-Process -Id ([int]$env:BUDDY_PARENT)
 $wake = [System.Threading.AutoResetEvent]::new($false)
 function Add-Wake($target, $targetType, $name) {
@@ -61,10 +68,20 @@ function Test-InUse($device) {
   if ($null -eq $key) { return $false }
   try { return ([long]$key.GetValue('LastUsedTimeStart', 0) -gt 0) -and ([long]$key.GetValue('LastUsedTimeStop', 1) -eq 0) } finally { $key.Close() }
 }
-$poll = if ($meeting) { 1000 } else { $timeout }
+if ($fullscreen) {
+  try {
+    $builder = [AppDomain]::CurrentDomain.DefineDynamicAssembly([System.Reflection.AssemblyName]::new('BuddyShell'), 'Run')
+    $shellType = $builder.DefineDynamicModule('BuddyShell').DefineType('BuddyShell', 'Public, Class')
+    $query = $shellType.DefinePInvokeMethod('SHQueryUserNotificationState', 'shell32.dll', 'Public, Static, PinvokeImpl', 'Standard', [int], [Type[]]@([int].MakeByRefType()), 'Winapi', 'Auto')
+    $query.SetImplementationFlags('PreserveSig')
+    $shell = $shellType.CreateType()
+  } catch { $fullscreen = $false; [Console]::Out.WriteLine('fullscreen 0'); [Console]::Out.Flush() }
+}
+$poll = if ($meeting -or $fullscreen) { 1000 } else { $timeout }
 $hooked = $null
 $lastMedia = ''
 $lastMeeting = ''
+$lastFull = ''
 $mediaAt = [DateTime]::MinValue
 $woke = $true
 while ($true) {
@@ -90,6 +107,12 @@ while ($true) {
     $line = 'meeting ' + [int]$mic + ' ' + [int]$cam
     if ($line -ne $lastMeeting) { [Console]::Out.WriteLine($line); [Console]::Out.Flush(); $lastMeeting = $line }
   }
+  if ($fullscreen) {
+    $state = 0
+    $full = ($shell::SHQueryUserNotificationState([ref]$state) -eq 0) -and $state -ge 2 -and $state -le 4
+    $line = 'fullscreen ' + [int]$full
+    if ($line -ne $lastFull) { [Console]::Out.WriteLine($line); [Console]::Out.Flush(); $lastFull = $line }
+  }
   $woke = $wake.WaitOne($poll)
 }
 `
@@ -97,22 +120,24 @@ while ($true) {
 const RETRY_MS = 5_000
 const MAX_RETRY_MS = 60_000
 
-/** O que ler: a música (Spotify) e/ou a reunião (Teams). */
+/** O que ler: a música (Spotify), a reunião (Teams) e se há um app em tela cheia (modo barra de tarefas). */
 export interface WatchFlags {
   music: boolean
   meeting: boolean
+  fullscreen: boolean
 }
 
 export interface WatchHandlers {
   media(status: MediaStatus): void
   meeting(reading: MeetingReading): void
+  fullscreen(on: boolean): void
 }
 
 const CLOSED: MeetingReading = { mic: false, cam: false }
 
 /**
- * Liga o watcher com o que `want` pede; para mudar, pare este e ligue outro. Se o PowerShell cair, avisa `none` e
- * "fora de reunião" e tenta de novo (5 s, 10 s… até 60 s).
+ * Liga o watcher com o que `want` pede; para mudar, pare este e ligue outro. Se o PowerShell cair, avisa `none`,
+ * "fora de reunião" e "sem tela cheia" e tenta de novo (5 s, 10 s… até 60 s).
  */
 export function startMediaWatcher(want: WatchFlags, on: WatchHandlers): { stop(): void } {
   let child: ChildProcess | null = null
@@ -124,6 +149,7 @@ export function startMediaWatcher(want: WatchFlags, on: WatchHandlers): { stop()
     if (stopped || timer) return
     if (want.music) on.media('none')
     if (want.meeting) on.meeting(CLOSED)
+    if (want.fullscreen) on.fullscreen(false)
     timer = setTimeout(() => {
       timer = undefined
       start()
@@ -138,7 +164,8 @@ export function startMediaWatcher(want: WatchFlags, on: WatchHandlers): { stop()
         ...process.env,
         BUDDY_PARENT: String(process.pid),
         BUDDY_MUSIC: want.music ? '1' : '0',
-        BUDDY_MEETING: want.meeting ? '1' : '0'
+        BUDDY_MEETING: want.meeting ? '1' : '0',
+        BUDDY_FULLSCREEN: want.fullscreen ? '1' : '0'
       }
     })
     child.once('error', retry)
@@ -148,8 +175,10 @@ export function startMediaWatcher(want: WatchFlags, on: WatchHandlers): { stop()
       if (stopped) return
       const status = parseMediaLine(line)
       const reading = status ? null : parseMeetingLine(line)
+      const full = status || reading ? null : parseFullscreenLine(line)
       if (status && want.music) on.media(status)
       else if (reading && want.meeting) on.meeting(reading)
+      else if (full !== null && want.fullscreen) on.fullscreen(full)
       else return
       failures = 0
     })

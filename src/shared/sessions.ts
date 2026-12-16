@@ -6,6 +6,8 @@ export const IDLE_AFTER_MS = 3 * 60 * 1000
 export const GONE_AFTER_MS = 30 * 60 * 1000
 
 const MAX_ID = 200
+/** Caminhos do Windows passam fácil de 200 caracteres; o corpo inteiro continua limitado a 4 KB no servidor. */
+const MAX_DIR = 1024
 
 const TOOL_STATES: Record<string, BuddyState> = {
   Edit: 'hammering',
@@ -32,11 +34,13 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 /** Valida o corpo recebido em `/event`. Devolve só os campos usados, ou `null` se não servir. */
 export function parseHookEvent(json: unknown): HookEvent | null {
   if (typeof json !== 'object' || json === null) return null
-  const { hook_event_name, session_id, tool_name } = json as Record<string, unknown>
+  const { hook_event_name, session_id, tool_name, config_dir } = json as Record<string, unknown>
   if (!HOOK_EVENTS.includes(hook_event_name as HookEvent['hook_event_name']) || !isId(session_id)) return null
   if (tool_name !== undefined && !isId(tool_name)) return null
   if (hook_event_name === 'PreToolUse' && tool_name === undefined) return null
-  return { hook_event_name: hook_event_name as HookEvent['hook_event_name'], session_id, tool_name }
+  const dirOk = typeof config_dir === 'string' && config_dir.length > 0 && config_dir.length <= MAX_DIR
+  if (config_dir !== undefined && !dirOk) return null
+  return { hook_event_name: hook_event_name as HookEvent['hook_event_name'], session_id, tool_name, config_dir: config_dir as string | undefined }
 }
 
 interface Session {
@@ -58,6 +62,12 @@ export class SessionTracker {
   private readonly sessions = new Map<string, Session>()
   /** Slot do último boneco que sobrou. Sem sessões, é ele que fica na cadeira, para não trocar de cor. */
   private lastSlot = 0
+
+  /** Esquece todas as sessões (trocou de conta): fica um boneco só, parado, com a cor de sempre. */
+  reset(): void {
+    this.sessions.clear()
+    this.lastSlot = 0
+  }
 
   apply(e: HookEvent, now: number): void {
     const prev = this.sessions.get(e.session_id)

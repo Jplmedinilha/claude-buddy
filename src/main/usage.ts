@@ -8,7 +8,8 @@ export const POLL_MS = 90_000
 export const MAX_BACKOFF_MS = 15 * 60_000
 const TIMEOUT_MS = 15_000
 
-export const credentialsPath = (): string => join(homedir(), '.claude', '.credentials.json')
+/** O login de uma conta do Claude Code (por padrão, `~/.claude`). */
+export const credentialsPath = (configDir = join(homedir(), '.claude')): string => join(configDir, '.credentials.json')
 
 /**
  * Lê o token do Claude Code. Relido a cada consulta: quem renova o token é o próprio Claude Code,
@@ -94,6 +95,8 @@ export function createUsagePoller({ onSnapshot, readToken: read = readToken, fet
     if (!token) emit({ ...snap, status: 'no-token' })
     else {
       const r = await get(token)
+      // Parou no meio da consulta (trocou de conta): a resposta é da conta antiga e não pode aparecer no card.
+      if (stopped) return
       if (r.kind === 'ok') {
         failures = 0
         emit({ status: 'ok', ...r.usage, updatedAt: Date.now() })

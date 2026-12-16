@@ -18,7 +18,7 @@ Antes de dar uma tarefa por concluída, rode `npm run typecheck` e `npm test`.
 
 - `.npmrc` usa `legacy-peer-deps=true` porque o npm 10.9 trava nos peers opcionais do Vitest 5. Não tire.
 - Rode o Vitest com a letra do drive em maiúscula (`D:\Projects\…`). Com o diretório atual em `d:` minúsculo (comum no Git Bash e no VS Code), o worker carrega o Vitest por `file:///d:/` e o teste por `file:///D:/`. O Node trata os dois como módulos diferentes e todo arquivo falha com `Cannot read properties of undefined (reading 'config')`. No Git Bash, `cd D:/Projects/claude-buddy` resolve.
-- O painel de debug abre com `Ctrl+Shift+D`. Força o estado do primeiro bonequinho, a quantidade de bonecos, a música e a reunião (com e sem câmera), e dispara cada cena a dois na hora.
+- O painel de debug abre com `Ctrl+Shift+D` (só no modo normal: na faixa da barra de tarefas não cabe). Força o estado do primeiro bonequinho, a quantidade de bonecos, a música e a reunião (com e sem câmera), e dispara cada cena a dois na hora.
 
 ## Arquitetura
 
@@ -28,7 +28,7 @@ O **main é a fonte da verdade**. O renderer só desenha o que recebe por IPC.
 Claude Code ─hook─▶ hooks/buddy-hook.js ─POST 127.0.0.1:4747/event─▶ main (events.ts)
                                                                        │ SessionTracker → CrewMember[]
 api.anthropic.com/api/oauth/usage ◀─a cada 90 s─ main (usage.ts)       │ UsageSnapshot
-PowerShell (central de mídia + registro) ─stdout─▶ main (media.ts)     │ MusicState, MeetingState
+PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     │ MusicState, MeetingState (+ esconde a faixa)
                                                                        ▼
                                               preload (window.buddy) ─▶ renderer (React + canvas)
 ```
@@ -40,35 +40,62 @@ PowerShell (central de mídia + registro) ─stdout─▶ main (media.ts)     �
 | `src/renderer/src` | Card de uso, bonequinhos (canvas), palco (`stage.ts`), mundo onde eles andam (`world.ts`), webcam da reunião, painel de debug |
 | `src/shared` | Tipos e lógica pura usados pelo main, pelo renderer e pelos testes |
 | `hooks/buddy-hook.js` | O hook que o Claude Code executa |
-| `scripts/hooks.mjs` | Merge idempotente no `~/.claude/settings.json`. Usado pelo npm **e** pelo main |
+| `scripts/hooks.mjs` | Merge idempotente no `settings.json` de uma conta (`install` ou `uninstall`, com a pasta opcional). Usado pelo npm **e** pelo main |
 | `docs/superpowers/` | Specs (`specs/AAAA-MM-DD-<tema>-design.md`) e planos (`plans/AAAA-MM-DD-<tema>.md`) de cada funcionalidade |
 
 ### IPC
 
-- Canais `buddy:*`. Do main para o renderer: `prefs`, `usage`, `crew`, `music` e `meeting`. Do renderer para o main: `ready`, `interactive` e `drag`.
+- Canais `buddy:*`. Do main para o renderer: `prefs` (inclusive a altura da barra e o `roof` no modo barra de tarefas), `usage`, `crew`, `music`, `meeting` e `integration` (falta ligar o hook em alguma conta). Do renderer para o main: `ready`, `interactive`, `interactive-always`, `drag` e `setup` (abre a janela de ativação da integração).
 - O renderer assina os canais e chama `ready()`. Só então o main reenvia o estado atual.
 - Todo `ipcMain.on` confere `e.sender === win.webContents` e valida o tipo do valor recebido.
 - Para criar um canal: mude `BuddyApi` em `src/shared/types.ts`, depois o preload (`subscribe<T>`), depois o main (`send`).
 
 ### Janela e mouse
 
-- A janela é transparente, tem tamanho fixo (`WIN` = 600×250 em `src/shared/layout.ts`) e fica sempre por cima.
+- A janela é transparente e fica sempre por cima. No modo normal, tem tamanho fixo (`WIN` = 600×250 em `src/shared/layout.ts`). No modo barra de tarefas, é a faixa (veja abaixo).
+- `main/placement.ts` põe a janela no lugar de cada modo e faz o arrasto (`dragTo`/`drop`, chamados por `mouse.ts`).
 - O retângulo do card vem de `cardFor(compact)`.
-- Os cliques atravessam a janela, exceto sobre elementos com `{...interactive}` (`src/renderer/src/interactive.ts`).
+- Os cliques atravessam a janela, exceto sobre elementos com `{...interactive}` (`src/renderer/src/interactive.ts`). No modo click-through, nem eles.
+- Só o aviso da integração (`SetupWarning`) usa `{...alwaysInteractive}`, que vale até no click-through. É uma flag separada no main, porque o aviso fica dentro do card. Quem usa desliga a flag ao desmontar, senão a janela fica segurando o mouse.
 - O arrasto é manual: o main segue o cursor. **Não use `-webkit-app-region: drag`**, porque quebra a detecção de mouse.
+
+### Modo barra de tarefas
+
+- Uma janela própria, do tamanho da barra de tarefas do monitor principal, posicionada em cima dela. Nada de `SetParent` no `Shell_TrayWnd` nem de código nativo.
+- As contas ficam em `shared/taskbar.ts` (puro, testado):
+  - a barra é a faixa da tela fora da `workArea` (`findTaskbar`);
+  - a escala da pixel art é inteira em pixels de tela (`stripLayout`);
+  - há 3 lugares de cada lado da pílula; com a barra embaixo, a janela sobe `lift` DIP acima dela, para os bonecos andarem em cima da pílula (`ROOF_ART`). Com a barra no alto da tela (`top`), não sobe;
+  - a posição salva é a borda direita da pílula (`taskbarRight`), para ela ficar parada quando os bonecos somem;
+  - sem posição salva, a faixa fica colada ao ícone do app na bandeja (`tray.getBounds()`, que dá a setinha dos escondidos).
+- O renderer recebe `WidgetPrefs.taskbar = { height, roof }` e desenha `TaskbarStrip` no lugar do card e do palco.
+- Quem decide onde cada boneco da faixa fica é `strip.ts` (`StripStage`, lógica pura, tempo e sorteio injetados). Os lugares de cada lado ficam juntos a partir da pílula. De vez em quando um passeia: em cima da pílula, sentado na beirada dela, troca de lado ou de lugar. O lugar novo é reservado na saída, e o passeio sempre termina nele. `StripBuddy` pede `stage.pose(slot, t)` a cada quadro. Parado, fica na cadeira de praia.
+- O desenho de um quadro (corpo, fone, headset, dança) fica em `sprites/paint.ts`, usado pelo `Buddy` e pela faixa.
+- Clicar na barra de tarefas a traz para a frente: `placement.ts` chama `moveTop()` a cada 500 ms, só nesse modo.
+- Em tela cheia a faixa some (`setFullscreen`): o PowerShell manda `fullscreen 0|1`, só com o modo ligado.
 
 ### Vários bonecos
 
 - O main decide **quem** aparece: `SessionTracker.crew()` devolve um `CrewMember` (`slot` + estado) por sessão, até `MAX_BUDDIES`. O slot fixa a cor (`TINTS`) enquanto a sessão existir.
-- O renderer decide **onde** cada um fica: `stage.ts` é lógica pura (tempo e sorteio injetados). Ele dá a cada boneco um ponto de trabalho ou um lugar de descanso e escolhe as cenas a dois (ajudar, segurar, tapinha, brinde, toca-aqui) e as trocas de lugar. Cada `Buddy` só anda até o `Goal` que recebe e avisa quando chega.
+- O renderer decide **onde** cada um fica: `stage.ts` é lógica pura (tempo e sorteio injetados). Ele dá a cada boneco um ponto de trabalho ou um lugar de descanso e escolhe as cenas a dois (ajudar, segurar, tapinha, brinde, toca-aqui) e as trocas de lugar. Cenas precisam de dois. Trocar de lugar, não: sozinho, ele alterna entre a cadeira e a beirada do card. Cada `Buddy` só anda até o `Goal` que recebe e avisa quando chega.
 - **Nunca um em cima do outro:** o teste de sorteio em `stage.test.ts` roda centenas de sequências nos dois cards e confere que o corpo de um não encosta em nada do outro. Desenho novo mais largo que os de hoje pode quebrar esse teste: reveja o `PITCH` em `world.ts`.
 - O canto esquerdo da borda de cima do card (`LEFT_RESERVE`) fica livre para a webcam da reunião (`webcamSpot`): ninguém para nem faz cena ali. `webcam.test.ts` confere que ela cabe ali em todas as escalas de tela.
 
 ### Música e reunião
 
-- O mesmo processo PowerShell (`main/media.ts`) lê as duas coisas. O main passa o que ler em `BUDDY_MUSIC` e `BUDDY_MEETING`, e `applyWatcher` reinicia o processo quando um dos dois muda. Linhas: `playing`, `paused` ou `none` para a música, e `meeting <mic> <cam>` para a reunião.
+- O mesmo processo PowerShell (`main/media.ts`) lê música, reunião e tela cheia. O main passa o que ler em `BUDDY_MUSIC`, `BUDDY_MEETING` e `BUDDY_FULLSCREEN`, e `applyWatcher` reinicia o processo quando um deles muda. Linhas: `playing`, `paused` ou `none` para a música, `meeting <mic> <cam>` para a reunião e `fullscreen <0|1>` para a tela cheia.
+- O script não usa `Add-Type` (chamaria o `csc.exe` a cada início): delegates com `System.Linq.Expressions` e P/Invoke com `DefinePInvokeMethod`. Ele vai como argumento, então não pode ter aspas duplas.
 - As regras ficam em `shared/music.ts` e `shared/meeting.ts`: tolerância de 5 s para tirar o fone e para sair da reunião. Entrar na reunião é imediato, e a câmera não tem tolerância.
 - **Uma camada só:** `overlayFor(music, meeting)` decide entre headset (reunião), fone (música) e nada. A reunião vence. Nunca desenhe as duas camadas juntas.
+
+### Contas do Claude Code
+
+- Cada pasta de configuração (`~/.claude`, `~/.claude-*` com `.credentials.json`, mais as de `extraAccounts`) é uma conta. As regras puras ficam em `shared/accounts.ts`, e a leitura do disco em `main/accounts.ts`.
+- **Uma conta ativa por vez.** Trocar para o poller, manda `loading` e cria outro, e zera o `SessionTracker`. O poller descarta a resposta que chega depois do `stop()`.
+- **O nome vai grudado nos números:** `UsageSnapshot.account` sai do mesmo `onSnapshot` do poller daquela conta, então o card nunca mostra os números de uma conta com o nome de outra. Com uma conta só, o campo não vai.
+- **Filtro por conta:** cada `settings.json` recebe o comando do hook com a pasta da conta (`node "<hook>" "<pasta>"`), e o hook a repassa em `config_dir`. O main ignora eventos de outra conta (`isFromAccount`). Evento sem `config_dir` (hook antigo) conta como `~/.claude`. Caminhos comparam com `sameDir`: sem diferença de maiúsculas, `\` igual a `/`, sem barra no fim.
+- **Bandeja montada a cada abertura** (`popUpContextMenu` no clique direito): a lista de contas e o estado da integração sempre atuais. A integração só conta como instalada numa conta se o comando leva a pasta dela (`commandDir`).
+- O main procura contas a cada 30 s e a cada abertura do menu. Conta que aparece com a integração ligada em todas as outras ganha o hook. A pasta salva que sumiu não apaga a preferência.
 
 ## Onde mexer ao adicionar algo
 
@@ -79,7 +106,7 @@ PowerShell (central de mídia + registro) ─stdout─▶ main (media.ts)     �
   4. O ciclo do `CYCLE` em `main/mock.ts`.
   5. A tabela do README.
 - **Novo evento de hook:** mude `HOOK_EVENTS` em `shared/types.ts` **e** `EVENTS` em `scripts/hooks.mjs`. As duas listas precisam ser iguais. Depois trate o evento em `SessionTracker.next`.
-- **Nova preferência da bandeja:**
+- **Nova preferência da bandeja** (o valor de quem nunca mexeu vai em `DEFAULTS`; cada mudança grava o objeto inteiro, então mudar um padrão não muda quem já tem o arquivo):
   1. `Settings` e `DEFAULTS` em `main/settings.ts`.
   2. `WidgetPrefs` em `shared/types.ts`, se o renderer precisar dela.
   3. A desestruturação em `sendPrefs` (`main/index.ts`).
@@ -106,10 +133,10 @@ PowerShell (central de mídia + registro) ─stdout─▶ main (media.ts)     �
   - CommonJS e sem dependências.
   - Sempre sai com código 0 e nunca escreve em stdout, porque a saída de alguns hooks vira contexto do modelo.
   - Desiste em 500 ms.
-  - Repassa só `hook_event_name`, `session_id` e `tool_name`. Nunca o `tool_input`.
+  - Repassa só `hook_event_name`, `session_id`, `tool_name` e `config_dir` (o argumento do comando, a pasta da conta). Nunca o `tool_input`.
   - O main embute o hook via `?raw` e copia para `%APPDATA%\claude-buddy\buddy-hook.js`.
 - **Token:**
-  - Relido de `~/.claude/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta.
+  - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.
   - O widget nunca renova, nunca loga e só envia o token para `api.anthropic.com`.
   - `fetchUsage` nunca lança exceção.
 - **Servidor de eventos:**
@@ -118,9 +145,11 @@ PowerShell (central de mídia + registro) ─stdout─▶ main (media.ts)     �
   - Porta ocupada não derruba o app.
 - **Renderer:** `contextIsolation`, `sandbox` e nada de `nodeIntegration`. A CSP é injetada só no build (`electron.vite.config.ts`), porque o HMR do dev precisa de script inline.
 - **Música:** só o status do Spotify (`playing`, `paused` ou `none`). Nunca ler, guardar ou mostrar o nome da música. O processo PowerShell encerra sozinho quando o app fecha (confere `BUDDY_PARENT`).
-- **Reunião:** só se o Teams está com o microfone ou a câmera abertos (`LastUsedTimeStart` e `LastUsedTimeStop` no `ConsentStore` do registro, que viram `0` ou `1`). Nunca ler, guardar ou mostrar o nome da reunião, os participantes, o áudio ou o vídeo. Um processo PowerShell só para música e reunião.
-- **`~/.claude/settings.json` do usuário:**
+- **Reunião:** só se o Teams está com o microfone ou a câmera abertos (`LastUsedTimeStart` e `LastUsedTimeStop` no `ConsentStore` do registro, que viram `0` ou `1`). Nunca ler, guardar ou mostrar o nome da reunião, os participantes, o áudio ou o vídeo. Um processo PowerShell só para música, reunião e tela cheia.
+- **Tela cheia:** só o sim/não do `SHQueryUserNotificationState` (estados 2 a 4), e só com o modo barra de tarefas ligado. Nunca qual app.
+- **`settings.json` de cada conta do usuário:**
   - O merge preserva hooks de terceiros e é idempotente.
+  - Uma conta com JSON inválido não impede as outras: a falha aparece num aviso.
   - Faz backup antes de gravar e grava de forma atômica.
   - JSON inválido gera erro sem tocar no arquivo.
 - **Falhas:** sem token, JSON corrompido, campo nulo ou formato novo da API viram estado de "sem dados" na tela. Nunca crash.
