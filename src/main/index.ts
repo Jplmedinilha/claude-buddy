@@ -1,6 +1,8 @@
-import { app, ipcMain, powerMonitor, type BrowserWindow, type Tray } from 'electron'
+import { app, ipcMain, powerMonitor, shell, type BrowserWindow, type Tray } from 'electron'
+import { autoUpdater } from 'electron-updater'
+import { unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { CrewMember, MediaStatus, MeetingReading, MeetingState, MusicState, UsageSnapshot } from '../shared/types'
 import { loadSettings, saveSettings } from './settings'
 import { createWindow } from './window'
@@ -8,7 +10,9 @@ import { createTray, hookFile, offerIntegration } from './tray'
 import { installEverywhere, integrationState, refreshHookCopy } from './integration'
 import { createMouseControl } from './mouse'
 import { createPlacement } from './placement'
-import { startMock } from './mock'
+import { mockUpdater, startMock } from './mock'
+import { createUpdater, updateMode } from './updater'
+import { checkMessage, INITIAL_UPDATE, updateItems, type UpdateMode } from '../shared/update'
 import { startEventServer } from './events'
 import { createUsagePoller, credentialsPath, readToken } from './usage'
 import { findAccounts } from './accounts'
@@ -203,6 +207,21 @@ if (!app.requestSingleInstanceLock()) {
     }
     applyWatcher()
     app.on('before-quit', () => watcher?.stop())
+
+    // Versões novas: só no app empacotado (em npm run dev não há o que atualizar), ou falso no modo mock.
+    const mode: UpdateMode = !app.isPackaged
+      ? 'auto'
+      : updateMode({ portableFile: process.env.PORTABLE_EXECUTABLE_FILE, appDir: dirname(process.execPath), fs: { writeFileSync, unlinkSync } })
+    const updates =
+      app.isPackaged || mock
+        ? createUpdater({
+            updater: mock ? mockUpdater() : autoUpdater,
+            mode,
+            enabled: settings.checkUpdates,
+            openExternal: (url) => void shell.openExternal(url)
+          })
+        : null
+    app.on('before-quit', () => updates?.stop())
     tray = createTray(win, settings, {
       refresh: () => poller?.refresh(),
       applyMouse: mouse.apply,
@@ -226,7 +245,30 @@ if (!app.requestSingleInstanceLock()) {
         saveSettings(settings)
         syncAccounts()
       },
-      integrationChanged: () => syncIntegration()
+      integrationChanged: () => syncIntegration(),
+      updates: {
+        items: () =>
+          updateItems({
+            current: app.getVersion(),
+            packaged: !!updates,
+            mode,
+            enabled: settings.checkUpdates,
+            state: updates?.state() ?? INITIAL_UPDATE
+          }),
+        setEnabled: (on) => {
+          settings.checkUpdates = on
+          saveSettings(settings)
+          updates?.setEnabled(on)
+        },
+        checkNow: async () => {
+          if (!updates) return { message: 'Só a versão instalada procura versões novas.', error: false }
+          const outcome = await updates.checkNow()
+          return { ...checkMessage(outcome, app.getVersion(), mode, updates.state()), error: outcome.kind === 'error' }
+        },
+        install: () => updates?.install(),
+        openRelease: () => updates?.openRelease(),
+        protectedCopy: mode === 'protected'
+      }
     })
     // Sem posição salva, a faixa começa colada à bandeja: o ícone só tem lugar depois de criado (e o Windows demora um
     // pouco para posicioná-lo).

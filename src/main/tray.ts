@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, Tray } from 'electron'
+import { PROTECTED_NOTICE, type UpdateItem } from '../shared/update'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { sameDir, type Account } from '../shared/accounts'
@@ -113,6 +114,63 @@ function trayIcon(): Electron.NativeImage {
   return nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2 })
 }
 
+/** O grupo de versões novas da bandeja (veja `shared/update.ts` e `main/updater.ts`). */
+export interface UpdateActions {
+  /** Os itens de agora: o menu é montado a cada abertura. */
+  items(): UpdateItem[]
+  /** A preferência "Procurar novas versões". */
+  setEnabled(on: boolean): void
+  /** Procura na hora e devolve o texto da caixa de diálogo. */
+  checkNow(): Promise<{ message: string; detail?: string; error: boolean }>
+  /** Fecha, instala a versão baixada e reabre. */
+  install(): void
+  /** Abre a página do release da versão encontrada (modo manual). */
+  openRelease(): void
+  /** Esta cópia está numa pasta que pede administrador para atualizar: avisa antes de abrir a página. */
+  protectedCopy: boolean
+}
+
+/** Os itens de versão, ligados às ações. Ficam num grupo perto do fim, antes de "Sair". */
+function updateMenu(updates: UpdateActions): Electron.MenuItemConstructorOptions[] {
+  const openRelease = async (): Promise<void> => {
+    if (updates.protectedCopy) {
+      const r = await dialog.showMessageBox({
+        type: 'info',
+        title: 'Claude Buddy',
+        message: 'Esta cópia não consegue se atualizar sozinha',
+        detail: PROTECTED_NOTICE,
+        buttons: ['Abrir a página da versão nova', 'Cancelar'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true
+      })
+      if (r.response !== 0) return
+    }
+    updates.openRelease()
+  }
+  return updates.items().map((item): Electron.MenuItemConstructorOptions => {
+    switch (item.id) {
+      case 'current':
+        return { label: menuText(item.label), enabled: false }
+      case 'enabled':
+        return { label: item.label, type: 'checkbox', checked: item.checked, click: (mi) => updates.setEnabled(mi.checked) }
+      case 'check':
+        return {
+          label: item.label,
+          enabled: item.enabled,
+          click: () =>
+            void updates.checkNow().then((m) =>
+              dialog.showMessageBox({ type: m.error ? 'warning' : 'info', title: 'Claude Buddy', message: m.message, detail: m.detail })
+            )
+        }
+      case 'install':
+        return { label: item.label, click: () => updates.install() }
+      case 'download':
+        return { label: item.label, click: () => void openRelease() }
+    }
+  })
+}
+
 export interface TrayActions {
   refresh(): void
   /** Reaplica o click-through depois de mudar a configuração. */
@@ -131,6 +189,7 @@ export interface TrayActions {
   addAccount(dir: string): void
   /** A integração foi ligada ou desligada pelo menu: o aviso do card aparece ou some. */
   integrationChanged(): void
+  updates: UpdateActions
 }
 
 export function createTray(win: BrowserWindow, settings: Settings, actions: TrayActions): Tray {
@@ -276,6 +335,8 @@ export function createTray(win: BrowserWindow, settings: Settings, actions: Tray
         }
       },
       { label: 'Atualizar agora', click: () => actions.refresh() },
+      { type: 'separator' },
+      ...updateMenu(actions.updates),
       { type: 'separator' },
       { label: 'Sair', click: () => app.quit() }
     ])

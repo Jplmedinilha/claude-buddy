@@ -1,5 +1,7 @@
 # Claude Buddy
 
+[![Downloads da versão atual](https://img.shields.io/github/downloads/Jplmedinilha/claude-buddy/latest/Claude-Buddy-setup.exe)](https://github.com/Jplmedinilha/claude-buddy/releases/latest)
+
 Widget flutuante para Windows que mostra o uso do seu plano do Claude (sessão de 5 h e semana) e tem bonequinhos em pixel art, um por sessão, que reagem ao que o Claude Code está fazendo.
 
 ## Requisitos
@@ -10,14 +12,26 @@ Widget flutuante para Windows que mostra o uso do seu plano do Claude (sessão d
 
 ## Instalar
 
-Rode `npm run dist` (veja [Desenvolvimento](#desenvolvimento)). Em `dist/` saem dois arquivos:
+Baixe o instalador da última versão: [Claude-Buddy-setup.exe](https://github.com/Jplmedinilha/claude-buddy/releases/latest/download/Claude-Buddy-setup.exe). Todas as versões ficam em [Releases](https://github.com/Jplmedinilha/claude-buddy/releases).
 
 | Arquivo | Para quê |
 |---|---|
-| `Claude-Buddy-<versão>-setup.exe` | Instala para o seu usuário, com atalho no menu Iniciar e desinstalador |
-| `Claude-Buddy-<versão>-portable.exe` | Roda sem instalar; dá para levar num pendrive |
+| `Claude-Buddy-setup.exe` | Instala para o seu usuário, com atalho no menu Iniciar e desinstalador. Se atualiza sozinho |
+| `Claude-Buddy-portable.exe` | Roda sem instalar; dá para levar num pendrive. Só avisa quando há versão nova |
 
-Os executáveis não são assinados, então o Windows SmartScreen pode avisar na primeira vez. Clique em **Mais informações** e depois em **Executar assim mesmo**.
+- **Onde fica:** o instalador não pergunta nada. Ele põe o app em `%LOCALAPPDATA%\Programs\claude-buddy` e abre. Não pede administrador, nem para instalar nem para atualizar.
+- **Sem assinatura:** os executáveis não são assinados, então o Windows SmartScreen pode avisar na primeira vez. Clique em **Mais informações** e depois em **Executar assim mesmo**.
+- **Versão 0.1.0 instalada em `C:\Program Files`:** desinstale antes, em "Adicionar ou remover programas". O instalador novo fica na sua pasta de usuário e não consegue remover a cópia de lá.
+
+## Atualizações
+
+O app instalado procura versão nova no GitHub 30 segundos depois de abrir e depois a cada 6 horas.
+
+- **Instalado:** baixa a versão nova em segundo plano. Quando ela está pronta, o menu da bandeja mostra **Reiniciar e instalar a versão X.Y.Z**. Se você não clicar, ela instala quando o app fechar. Depois de instalar, o app reabre sozinho, com as configurações e a integração como estavam.
+- **Portátil:** não se atualiza sozinho. O menu mostra **Baixar a versão X.Y.Z**, que abre a página do release.
+- **Instalado numa pasta que pede administrador** (como `C:\Program Files`): também só avisa. O item explica como trocar pela instalação na sua pasta de usuário.
+- **Desligar:** desmarque **Procurar novas versões** na bandeja. Aí o app não consulta o GitHub sozinho. **Procurar versão nova agora** consulta na hora, mesmo desligado.
+- **Privacidade:** a consulta só baixa do GitHub a lista de versões. O app não manda nenhum dado.
 
 ## Ligar o bonequinho ao Claude Code
 
@@ -71,7 +85,12 @@ Na primeira vez, **Modo click-through**, **Modo barra de tarefas**, **Reagir à 
 | Iniciar com o Windows | Abre junto com o Windows (também na versão portátil) |
 | Conta do Claude Code | Qual conta o widget acompanha, e **Adicionar pasta…** para uma conta fora do lugar padrão (veja [Contas](#contas)) |
 | Integração com o Claude Code | Liga ou desliga os hooks em todas as contas (veja acima) |
-| Atualizar agora | Consulta o uso na hora |
+| Atualizar agora | Consulta o uso do plano na hora |
+| Claude Buddy X.Y.Z | A versão instalada (só informa) |
+| Procurar novas versões | Procura versão nova sozinho (veja [Atualizações](#atualizações)) |
+| Procurar versão nova agora | Procura na hora e mostra o resultado |
+| Reiniciar e instalar a versão X.Y.Z | Aparece com uma versão nova baixada: fecha, instala e reabre |
+| Baixar a versão X.Y.Z | No portátil, aparece com uma versão nova: abre a página do release |
 | Sair | Fecha o widget |
 
 Para mover o widget, desligue o click-through e arraste o card. A posição fica salva.
@@ -215,8 +234,17 @@ npm run dev          # abre o widget com recarga automática
 npm run dev:mock     # uso inventado; até 3 sessões passando por todos os estados; liga/desliga a música e a reunião
 npm test             # testes (Vitest)
 npm run typecheck
-npm run dist         # gera o instalador e o portátil em dist/
+npm run dist         # gera o instalador e o portátil em dist/ (sem publicar)
 ```
+
+Para lançar uma versão:
+
+1. Suba o `version` no `package.json` e faça commit.
+2. `git tag vX.Y.Z` e `git push --tags`.
+3. O workflow `Release` (GitHub Actions) roda o typecheck e os testes, gera os executáveis e cria o release como **rascunho**. Confira em Releases. Dá para baixar o instalador do rascunho e testar.
+4. Publique o rascunho. A partir daí, os apps instalados encontram a versão.
+
+A tag precisa bater com o `version` do `package.json`, senão o workflow para.
 
 Atalhos e comandos úteis:
 

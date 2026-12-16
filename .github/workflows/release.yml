@@ -1,0 +1,30 @@
+# Uma tag vX.Y.Z gera os executáveis e cria o release como rascunho. A versão só chega aos usuários quando o rascunho é
+# publicado à mão em Releases.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # para criar o release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Sem isso, uma tag v0.2.0 com o package.json em 0.1.0 faria o updater comparar versões erradas.
+      - name: A tag bate com o package.json
+        shell: bash
+        run: test "${GITHUB_REF_NAME}" = "v$(node -p "require('./package.json').version")"
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx electron-vite build && npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

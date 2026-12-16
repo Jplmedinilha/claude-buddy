@@ -3,7 +3,7 @@ productName: Claude Buddy
 directories:
   output: dist
   buildResources: build
-# O Vite já embute tudo (React, hook) em out/; node_modules não entra no pacote.
+# O Vite já embute tudo (React, hook, electron-updater) em out/; node_modules não entra no pacote.
 files:
   - out/**
   - package.json
@@ -12,11 +12,21 @@ win:
   target:
     - nsis
     - portable
+# Nomes sem versão: releases/latest/download/Claude-Buddy-setup.exe sempre baixa a última. O latest.yml aponta para o
+# arquivo pelo nome, e o download passa pela tag do release, então o nome fixo não atrapalha o updater.
 nsis:
-  artifactName: Claude-Buddy-${version}-setup.${ext}
-  oneClick: false
+  artifactName: Claude-Buddy-setup.${ext}
+  # Sem páginas: instala e abre. Sempre em %LOCALAPPDATA%\Programs, sem pedir administrador nem a pasta, para as
+  # atualizações também nunca pedirem (em Program Files, cada uma pediria).
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
   shortcutName: Claude Buddy
 portable:
-  artifactName: Claude-Buddy-${version}-portable.${ext}
+  artifactName: Claude-Buddy-portable.${ext}
+# Grava o app-update.yml dentro do app instalado. O release nasce como rascunho e só chega aos usuários quando é
+# publicado à mão.
+publish:
+  provider: github
+  owner: Jplmedinilha
+  repo: claude-buddy
+  releaseType: draft

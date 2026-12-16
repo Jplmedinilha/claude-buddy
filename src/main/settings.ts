@@ -21,14 +21,16 @@ export interface Settings {
   /** Faixa presa em cima da barra de tarefas, no lugar do card (veja `shared/taskbar.ts`). */
   taskbar: boolean
   /**
-   * Posição da faixa: a borda direita, em DIP a partir da ponta esquerda da barra de tarefas (a pílula fica parada quando
-   * os bonecos somem). Ausente = colada à esquerda da área de notificação.
+   * Posição da faixa: a borda direita da pílula, em DIP a partir da ponta esquerda da barra de tarefas (a pílula fica
+   * parada quando os bonecos somem). Ausente = colada à esquerda da área de notificação.
    */
   taskbarRight?: number
   /** Pasta da conta do Claude Code escolhida na bandeja. Ausente = `~/.claude`, ou a primeira encontrada. */
   account?: string
   /** Pastas de conta fora do home, adicionadas pela bandeja ("Adicionar pasta…"). */
   extraAccounts: string[]
+  /** Procura versões novas no GitHub sozinho ("Procurar novas versões"). Desligada, só o "Procurar agora" consulta. */
+  checkUpdates: boolean
 }
 
 /**
@@ -45,7 +47,8 @@ const DEFAULTS: Settings = {
   hideBuddy: false,
   compact: false,
   taskbar: true,
-  extraAccounts: []
+  extraAccounts: [],
+  checkUpdates: true
 }
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
@@ -56,6 +59,7 @@ export function loadSettings(): Settings {
     s.extraAccounts = Array.isArray(s.extraAccounts) ? s.extraAccounts.filter((d) => typeof d === 'string' && d.length > 0) : []
     if (typeof s.account !== 'string') delete s.account
     if (typeof s.taskbarRight !== 'number' || !Number.isFinite(s.taskbarRight)) delete s.taskbarRight
+    if (typeof s.checkUpdates !== 'boolean') s.checkUpdates = DEFAULTS.checkUpdates
     return s
   } catch {
     return { ...DEFAULTS, extraAccounts: [] }

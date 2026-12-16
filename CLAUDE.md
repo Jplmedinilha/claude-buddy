@@ -11,8 +11,10 @@ npm run dev:mock       # BUDDY_MOCK=1: uso inventado, até 3 sessões passando p
 npm test               # Vitest (pega *.test.ts e *.test.mjs)
 npx vitest run src/shared/sessions.test.ts   # um arquivo só
 npm run typecheck      # dois projetos TS: tsconfig.node.json e tsconfig.web.json
-npm run dist           # instalador NSIS + portátil em dist/ (só Windows)
+npm run dist           # instalador NSIS + portátil em dist/ (só Windows, sem publicar)
 ```
+
+Para lançar uma versão: suba o `version` do `package.json`, faça commit, `git tag vX.Y.Z` e `git push --tags`. O workflow `.github/workflows/release.yml` confere que a tag bate com o `package.json`, roda typecheck e testes e cria o release como **rascunho**. Ele só chega aos usuários quando alguém publica o rascunho à mão.
 
 Antes de dar uma tarefa por concluída, rode `npm run typecheck` e `npm test`.
 
@@ -88,6 +90,15 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - As regras ficam em `shared/music.ts` e `shared/meeting.ts`: tolerância de 5 s para tirar o fone e para sair da reunião. Entrar na reunião é imediato, e a câmera não tem tolerância.
 - **Uma camada só:** `overlayFor(music, meeting)` decide entre headset (reunião), fone (música) e nada. A reunião vence. Nunca desenhe as duas camadas juntas.
 
+### Versões novas
+
+- As regras puras ficam em `shared/update.ts`: o estado (`idle`, `checking`, `available`, `downloading`, `ready`, `error`), os itens da bandeja e a resposta do "Procurar agora". Os timers e o `autoUpdater` ficam em `main/updater.ts`, com o I/O injetado (`createUpdater({ updater, mode, timers, … })`).
+- O modo é decidido uma vez ao abrir (`updateMode`): `auto` (instalado na pasta do usuário), `portable` ou `protected` (pasta sem escrita). Os dois últimos nunca baixam: só avisam e abrem a página do release.
+- Só existe no app empacotado. No `dev:mock`, um updater falso (`mockUpdater`) passa por procurar → baixar → pronto.
+- `electron-updater` fica em `devDependencies`. O Vite o embute em `out/main`, e o `electron-builder.yml` não empacota `node_modules`. Em `dependencies`, o app instalado quebraria com "Cannot find module".
+- Os nomes dos arquivos não têm versão (`Claude-Buddy-setup.exe`): o link `releases/latest/download/…` e o badge do README dependem disso.
+- Os itens da bandeja falam de "versão", nunca de "atualizar": "Atualizar agora" é a consulta do uso.
+
 ### Contas do Claude Code
 
 - Cada pasta de configuração (`~/.claude`, `~/.claude-*` com `.credentials.json`, mais as de `extraAccounts`) é uma conta. As regras puras ficam em `shared/accounts.ts`, e a leitura do disco em `main/accounts.ts`.
@@ -152,6 +163,11 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Uma conta com JSON inválido não impede as outras: a falha aparece num aviso.
   - Faz backup antes de gravar e grava de forma atômica.
   - JSON inválido gera erro sem tocar no arquivo.
+- **Versões novas:**
+  - O updater só fala com o GitHub (`github.com` e `objects.githubusercontent.com`) e não manda token nem dado nenhum.
+  - Com "Procurar novas versões" desligado, não consulta nada sozinho. Só o "Procurar versão nova agora" consulta.
+  - Instala só quando o usuário clica ou quando o app fecha. Falha de rede vira estado `error` e um `console.warn`, nunca uma caixa de diálogo não pedida.
+  - O instalador é `oneClick` e `perMachine: false`: sempre em `%LOCALAPPDATA%\Programs`, sem pedir administrador. Não volte o `allowToChangeInstallationDirectory`, porque em `Program Files` cada atualização pediria administrador.
 - **Falhas:** sem token, JSON corrompido, campo nulo ou formato novo da API viram estado de "sem dados" na tela. Nunca crash.
 
 ## Convenções
