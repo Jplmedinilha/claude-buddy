@@ -1,0 +1,22 @@
+appId: dev.claudebuddy.widget
+productName: Claude Buddy
+directories:
+  output: dist
+  buildResources: build
+# O Vite já embute tudo (React, hook) em out/; node_modules não entra no pacote.
+files:
+  - out/**
+  - package.json
+win:
+  icon: build/icon.png
+  target:
+    - nsis
+    - portable
+nsis:
+  artifactName: Claude-Buddy-${version}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Claude Buddy
+portable:
+  artifactName: Claude-Buddy-${version}-portable.${ext}

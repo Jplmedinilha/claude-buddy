@@ -1,0 +1,183 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { UsageSnapshot } from '../shared/types'
+import {
+  backoffMs,
+  createUsagePoller,
+  fetchUsage,
+  MAX_BACKOFF_MS,
+  parseUsage,
+  POLL_MS,
+  readToken,
+  USAGE_URL,
+  type FetchResult
+} from './usage'
+
+const API = {
+  five_hour: { utilization: 37, utilization_precise: 36.1, resets_at: '2026-12-16T21:09:59.596049+00:00' },
+  seven_day: { utilization: 13, resets_at: '2026-12-21T17:59:59.596076+00:00' },
+  seven_day_opus: null,
+  limits: [{ kind: 'session' }]
+}
+
+describe('readToken', () => {
+  const file = (content: string | null): string => {
+    const f = join(mkdtempSync(join(tmpdir(), 'buddy-cred-')), '.credentials.json')
+    if (content !== null) writeFileSync(f, content)
+    return f
+  }
+  it('lê claudeAiOauth.accessToken', () => {
+    expect(readToken(file(JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } })))).toBe('tok')
+  })
+  it.each([
+    ['arquivo ausente', null],
+    ['JSON corrompido', '{ quebrado'],
+    ['sem claudeAiOauth', '{}'],
+    ['token vazio', '{"claudeAiOauth":{"accessToken":""}}'],
+    ['token que não é texto', '{"claudeAiOauth":{"accessToken":42}}'],
+    ['JSON que não é objeto', 'null']
+  ])('%s → null', (_why, content) => {
+    expect(readToken(file(content))).toBeNull()
+  })
+})
+
+describe('parseUsage', () => {
+  it('pega sessão e semana', () => {
+    expect(parseUsage(API)).toEqual({
+      fiveHour: { utilization: 37, resetsAt: '2026-12-16T21:09:59.596049+00:00' },
+      sevenDay: { utilization: 13, resetsAt: '2026-12-21T17:59:59.596076+00:00' }
+    })
+  })
+  it('aguenta campos nulos, ausentes ou de tipo errado', () => {
+    expect(parseUsage({ five_hour: null })).toEqual({ fiveHour: null, sevenDay: null })
+    expect(parseUsage({ five_hour: { utilization: null, resets_at: null } })).toEqual({
+      fiveHour: { utilization: null, resetsAt: null },
+      sevenDay: null
+    })
+    expect(parseUsage({ five_hour: { utilization: '37', resets_at: 'ontem' } }).fiveHour).toEqual({
+      utilization: null,
+      resetsAt: null
+    })
+    expect(parseUsage({ five_hour: { utilization: Number.NaN } }).fiveHour?.utilization).toBeNull()
+  })
+  it.each([null, 'texto', 42, []])('formato estranho (%j) vira sem dados', (json) => {
+    expect(parseUsage(json)).toEqual({ fiveHour: null, sevenDay: null })
+  })
+})
+
+describe('fetchUsage', () => {
+  const respond = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    vi.fn(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers }))
+
+  it('manda o token e o cabeçalho beta', async () => {
+    const f = respond(200, API)
+    const r = await fetchUsage('tok', f)
+    expect(r.kind).toBe('ok')
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(USAGE_URL)
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', 'anthropic-beta': 'oauth-2025-04-20' })
+  })
+  it('401 → auth', async () => {
+    expect(await fetchUsage('tok', respond(401, {}))).toEqual({ kind: 'auth' })
+  })
+  it('429 respeita Retry-After', async () => {
+    expect(await fetchUsage('tok', respond(429, {}, { 'Retry-After': '600' }))).toEqual({
+      kind: 'error',
+      retryAfterMs: 600_000
+    })
+  })
+  it.each([
+    ['500', respond(500, {})],
+    ['corpo que não é JSON', respond(200, '<html>')],
+    ['falha de rede', vi.fn(async () => Promise.reject(new TypeError('fetch failed')))]
+  ])('%s → erro', async (_why, f) => {
+    expect(await fetchUsage('tok', f)).toEqual({ kind: 'error' })
+  })
+})
+
+describe('backoffMs', () => {
+  it('dobra a partir de 90 s, até 15 min', () => {
+    expect(backoffMs(0)).toBe(POLL_MS)
+    expect(backoffMs(1)).toBe(180_000)
+    expect(backoffMs(2)).toBe(360_000)
+    expect(backoffMs(10)).toBe(MAX_BACKOFF_MS)
+  })
+})
+
+describe('createUsagePoller', () => {
+  afterEach(() => vi.useRealTimers())
+
+  const ok: FetchResult = { kind: 'ok', usage: parseUsage(API) }
+
+  function setup(results: FetchResult[], token: string | null = 'tok') {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const snaps: UsageSnapshot[] = []
+    const fetchUsage = vi.fn(async (_t: string) => results.shift() ?? ok)
+    const poller = createUsagePoller({ onSnapshot: (s) => snaps.push(s), readToken: () => token, fetchUsage })
+    return { snaps, fetchUsage, poller }
+  }
+
+  it('consulta já ao iniciar e depois a cada 90 s', async () => {
+    const { snaps, fetchUsage, poller } = setup([])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(snaps.at(-1)).toMatchObject({ status: 'ok', updatedAt: 1_000, fiveHour: { utilization: 37 } })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    poller.stop()
+  })
+
+  it('sem token: avisa e tenta de novo no ritmo normal, sem chamar a API', async () => {
+    const { snaps, fetchUsage, poller } = setup([], null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(snaps.at(-1)?.status).toBe('no-token')
+    expect(fetchUsage).not.toHaveBeenCalled()
+    poller.stop()
+  })
+
+  it('erro mantém os últimos dados e espera cada vez mais', async () => {
+    const { snaps, fetchUsage, poller } = setup([ok, { kind: 'error' }, { kind: 'error' }])
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(snaps.at(-1)).toMatchObject({ status: 'error', updatedAt: 1_000, fiveHour: { utilization: 37 } })
+    await vi.advanceTimersByTimeAsync(backoffMs(1))
+    expect(fetchUsage).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(backoffMs(2) - 1)
+    expect(fetchUsage).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchUsage).toHaveBeenCalledTimes(4)
+    expect(snaps.at(-1)?.status).toBe('ok')
+    poller.stop()
+  })
+
+  it('401 mostra login expirado e volta sozinho quando o token é renovado', async () => {
+    const { snaps, poller } = setup([{ kind: 'auth' }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(snaps.at(-1)?.status).toBe('auth')
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(snaps.at(-1)?.status).toBe('ok')
+    poller.stop()
+  })
+
+  it('"Atualizar agora" consulta na hora e reinicia o relógio', async () => {
+    const { fetchUsage, poller } = setup([])
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    poller.refresh()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(POLL_MS - 1)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    poller.stop()
+  })
+
+  it('para de consultar depois de stop()', async () => {
+    const { fetchUsage, poller } = setup([])
+    await vi.advanceTimersByTimeAsync(0)
+    poller.stop()
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3)
+    expect(fetchUsage).toHaveBeenCalledTimes(1)
+  })
+})

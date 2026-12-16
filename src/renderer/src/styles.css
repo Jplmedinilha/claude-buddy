@@ -1,0 +1,190 @@
+:root {
+  --bg: rgb(31 30 29 / 0.97);
+  --line: #3d3d3a;
+  --track: #3a3936;
+  --text: #faf9f5;
+  --muted: #a6a39a;
+  --accent: #d97757;
+  --danger: #e0483e;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body, #root {
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ---------- card ---------- */
+
+.card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.grip {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 10px;
+  cursor: grab;
+}
+
+.grip:active { cursor: grabbing; }
+
+.grip::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 32px;
+  height: 3px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.grip:hover::after { background: var(--muted); }
+
+.row {
+  display: grid;
+  grid-template-columns: 100px 1fr 34px;
+  align-items: start;
+  gap: 10px;
+}
+
+.row__label { display: flex; flex-direction: column; gap: 1px; }
+.row__title { font-size: 12.5px; font-weight: 600; }
+.row__sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+.row__meter { position: relative; height: 32px; padding-top: 5px; }
+
+.bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--track);
+}
+
+.bar__fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.6s ease, background-color 0.3s;
+}
+
+.bar__fill--high { background: var(--danger); }
+
+.bar__now {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+}
+
+.row__now {
+  position: absolute;
+  top: 18px;
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.row__pct { padding-top: 1px; text-align: right; color: var(--muted); }
+
+/* Login, conexão: sem dados, a mensagem ocupa o card; com dados antigos, vira nota no canto. */
+.notice { display: flex; flex-direction: column; gap: 4px; padding-right: 40px; }
+.notice__title { font-size: 13px; font-weight: 600; }
+.notice__text { color: var(--muted); }
+
+.card__note {
+  position: absolute;
+  top: 2px;
+  right: 14px;
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+/* Compacto: só as barras (sessão em cima, semana embaixo); detalhe no tooltip. */
+.card--compact { gap: 8px; padding: 10px 14px; }
+.card--compact .bar { height: 6px; border-radius: 3px; }
+.card--compact .bar__fill { border-radius: 3px; }
+.card--compact .bar__now { top: -2px; height: 10px; }
+.card--compact .notice__title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dados antigos no compacto: pontinho laranja no canto; o texto fica no tooltip. */
+.card__dot {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ---------- bonequinho ---------- */
+
+.buddy {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+/* ---------- debug (Ctrl+Shift+D) ---------- */
+
+.debug {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 300px;
+  padding: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.debug button {
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.debug button:hover { color: var(--text); }
+.debug button[aria-pressed='true'] { color: var(--text); border-color: var(--accent); }
+.debug button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bar__fill { transition: none; }
+}

@@ -1,0 +1,15 @@
+/** Janela transparente onde o bonequinho anda; o card fica embaixo. */
+export const WIN = { w: 560, h: 250 } as const
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+const NORMAL: Rect = { x: 100, y: WIN.h - 104, w: 360, h: 104 }
+/** Só as barras: mesmo canto inferior esquerdo do normal, para nada pular ao trocar de modo. */
+const COMPACT: Rect = { x: 100, y: WIN.h - 44, w: 200, h: 44 }
+
+export const cardFor = (compact: boolean): Rect => (compact ? COMPACT : NORMAL)

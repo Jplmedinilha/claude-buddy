@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest'
+import type { UsageSnapshot } from '../../shared/types'
+import {
+  elapsedFraction,
+  FIVE_H,
+  isHigh,
+  resetLabel,
+  sessionNowLabel,
+  STALE_AFTER_MS,
+  usageDetail,
+  usageNotice,
+  weekNowLabel,
+  WEEK
+} from './format'
+
+const at = (d: number, h: number, m = 0): number => new Date(2026, 11, d, h, m).getTime() // dez/2026, horário local
+
+describe('elapsedFraction', () => {
+  it('calcula quanto da janela já passou a partir do reset', () => {
+    const resets = new Date(at(16, 18, 10)).toISOString()
+    expect(elapsedFraction(resets, FIVE_H, at(16, 13, 32))).toBeCloseTo(22 / 300, 5)
+  })
+  it('fica entre 0 e 1 e devolve null para data inválida', () => {
+    expect(elapsedFraction(new Date(at(16, 10)).toISOString(), FIVE_H, at(16, 12))).toBe(1)
+    expect(elapsedFraction(new Date(at(17, 12)).toISOString(), FIVE_H, at(16, 12))).toBe(0)
+    expect(elapsedFraction('não é data', FIVE_H, at(16, 12))).toBeNull()
+  })
+})
+
+describe('resetLabel', () => {
+  it('mostra só o horário quando reseta hoje', () => {
+    expect(resetLabel(new Date(at(16, 18, 10)).toISOString(), at(16, 13))).toBe('Reseta às 18:10')
+  })
+  it('mostra o dia da semana quando reseta em outro dia', () => {
+    // 21/12/2026 é uma segunda-feira
+    expect(resetLabel(new Date(at(21, 15)).toISOString(), at(16, 13))).toBe('Reseta seg. 15:00')
+  })
+})
+
+describe('legendas de "agora"', () => {
+  it('sessão em minutos e depois em horas', () => {
+    expect(sessionNowLabel(22 / 300)).toBe('Agora: 22 min de 5 h')
+    expect(sessionNowLabel(130 / 300)).toBe('Agora: 2 h 10 min de 5 h')
+  })
+  it('semana em dias, de 1 a 7', () => {
+    expect(weekNowLabel(0)).toBe('Agora: dia 1 de 7')
+    expect(weekNowLabel(1.5 / 7)).toBe('Agora: dia 2 de 7')
+    expect(weekNowLabel(1)).toBe('Agora: dia 7 de 7')
+  })
+})
+
+describe('isHigh', () => {
+  it('fica vermelho só acima de 80%', () => {
+    expect(isHigh(80)).toBe(false)
+    expect(isHigh(81)).toBe(true)
+  })
+  it('constantes das janelas', () => {
+    expect(FIVE_H).toBe(5 * 3600_000)
+    expect(WEEK).toBe(7 * 86_400_000)
+  })
+})
+
+describe('usageNotice', () => {
+  const now = at(16, 14, 40)
+  const snap = (status: UsageSnapshot['status'], updatedAt: number | null): UsageSnapshot => ({
+    status,
+    updatedAt,
+    fiveHour: updatedAt ? { utilization: 37, resetsAt: null } : null,
+    sevenDay: null
+  })
+
+  it('tudo certo ou carregando: nada', () => {
+    expect(usageNotice(snap('ok', now), now)).toBeNull()
+    expect(usageNotice(snap('loading', null), now)).toBeNull()
+  })
+
+  it.each([
+    ['no-token', 'Sem login do Claude Code', 'Entre no Claude Code para ver seu uso aqui.'],
+    ['auth', 'Login expirado', 'Abra o Claude Code para renovar o login.'],
+    ['error', 'Sem conexão com o Claude', 'Tentando de novo em instantes.']
+  ] as const)('sem dados, %s ocupa o card', (status, title, text) => {
+    expect(usageNotice(snap(status, null), now)).toEqual({ kind: 'replace', title, text })
+  })
+
+  it.each([
+    ['no-token', 'Sem login · atualizado às 14:32'],
+    ['auth', 'Login expirado · atualizado às 14:32']
+  ] as const)('com dados, %s vira uma nota', (status, text) => {
+    expect(usageNotice(snap(status, at(16, 14, 32)), now)).toEqual({ kind: 'note', text })
+  })
+
+  it('erro de rede só vira nota depois de 2 consultas sem sucesso', () => {
+    const t = now - STALE_AFTER_MS
+    expect(usageNotice(snap('error', t + 1), now)).toBeNull()
+    expect(usageNotice(snap('error', t), now)).toEqual({ kind: 'note', text: 'Desatualizado · atualizado às 14:37' })
+  })
+
+  it('dados de outro dia mostram o dia da semana', () => {
+    expect(usageNotice(snap('auth', at(15, 9, 5)), now)).toEqual({
+      kind: 'note',
+      text: `Login expirado · atualizado ${new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }).format(new Date(at(15, 9)))} 09:05`
+    })
+  })
+})
+
+describe('usageDetail (tooltip do modo compacto)', () => {
+  const now = Date.parse('2026-12-16T15:00:00')
+  const resetsAt = '2026-12-16T18:09:00'
+  it('nome, porcentagem e reset', () => {
+    const reset = resetLabel(resetsAt, now)
+    expect(usageDetail('Sessão atual', { utilization: 62.6, resetsAt }, now, 'Sem dados')).toBe(
+      `Sessão atual: 63%, ${reset[0].toLowerCase()}${reset.slice(1)}`
+    )
+  })
+  it('sem reset, só a porcentagem', () => {
+    expect(usageDetail('Esta semana', { utilization: 16, resetsAt: null }, now, 'Sem dados')).toBe('Esta semana: 16%')
+  })
+  it('sem dados, mostra o motivo', () => {
+    expect(usageDetail('Esta semana', null, now, 'Carregando…')).toBe('Esta semana: carregando…')
+    expect(usageDetail('Esta semana', { utilization: null, resetsAt }, now, 'Sem dados')).toBe('Esta semana: sem dados')
+  })
+})

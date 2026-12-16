@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { compose, fromMatrices } from './draw'
+import { standing } from './parts'
+import { BUDDY_STATES } from '../../../shared/types'
+import { ANIMATIONS, poseAt, TRANSITIONS } from './index'
+import { ART } from './types'
+
+describe('compose', () => {
+  it('empilha camadas, ignora transparência e corta o que sai do frame', () => {
+    const f = compose({ px: ['oo'], x: 0, y: 0 }, { px: ['.k'], x: 0, y: 0 }, { px: ['w'], x: ART, y: 0 })
+    expect(f).toHaveLength(ART)
+    expect(f[0]).toHaveLength(ART)
+    expect(f[0][0]).toBe(1) // 'o' continua: '.' não apaga
+    expect(f[0][1]).toBe(5) // 'k' por cima
+    expect(f[0].slice(2).every((v) => v === 0)).toBe(true)
+  })
+  it('recusa cor desconhecida', () => {
+    expect(() => compose({ px: ['z'], x: 0, y: 0 })).toThrow(/desconhecida/)
+  })
+})
+
+describe('animações', () => {
+  const loops = Object.entries(ANIMATIONS).filter(([name]) => !(TRANSITIONS as readonly string[]).includes(name))
+
+  it.each(loops)('%s tem de 4 a 8 frames e origem dentro do frame', (_name, anim) => {
+    expect(anim.frameCount).toBeGreaterThanOrEqual(4)
+    expect(anim.frameCount).toBeLessThanOrEqual(8)
+    expect(anim.fps).toBeGreaterThan(0)
+    expect(anim.originX).toBeGreaterThan(0)
+    expect(anim.originX).toBeLessThan(ART)
+  })
+  it.each(TRANSITIONS)('a transição %s tem 1 ou 2 frames e a mesma origem do idle', (name) => {
+    expect(ANIMATIONS[name].frameCount).toBeGreaterThanOrEqual(1)
+    expect(ANIMATIONS[name].frameCount).toBeLessThanOrEqual(2)
+    expect(ANIMATIONS[name].originX).toBe(ANIMATIONS.idle.originX)
+  })
+  it.each(BUDDY_STATES)('o estado %s tem desenho próprio', (state) => {
+    const others = BUDDY_STATES.filter((s) => s !== state).map((s) => ANIMATIONS[s])
+    expect(others).not.toContain(ANIMATIONS[state])
+  })
+})
+
+describe('cabeça (para o fone)', () => {
+  it('acha o canto do corpo pela fita do chapéu', () => {
+    const a = fromMatrices({ fps: 1, originX: 16, frames: [compose(...standing()), compose(...standing(2, -1))] })
+    expect(a.head?.(0)).toEqual({ x: 8, y: 18 })
+    expect(a.head?.(1)).toEqual({ x: 10, y: 17 })
+  })
+  it('sem chapéu no quadro, não há cabeça', () => {
+    const a = fromMatrices({ fps: 1, originX: 16, frames: [compose({ px: ['HHH'], x: 0, y: 0 })] })
+    expect(a.head?.(0)).toBeNull()
+  })
+  it.each(Object.entries(ANIMATIONS))('%s tem cabeça em todos os quadros (o fone não pisca)', (_name, anim) => {
+    for (let i = 0; i < anim.frameCount; i++) expect(anim.head?.(i)).toBeTruthy()
+  })
+})
+
+describe('cadeira de praia fixa', () => {
+  it('fica alinhada com o bonequinho sentado (mesma origem) e é um quadro só', async () => {
+    const { beachChair, idle } = await import('./idle')
+    expect(beachChair.frameCount).toBe(1)
+    expect(beachChair.originX).toBe(idle.originX)
+  })
+  it('o cooler fica à direita da cadeira, e pegar a cerveja usa a mesma origem do idle', async () => {
+    const { cooler, COOLER_COL, grab, idle } = await import('./idle')
+    expect(cooler.frameCount).toBe(1)
+    expect(cooler.originX).toBe(idle.originX - COOLER_COL)
+    expect(grab.originX).toBe(idle.originX)
+  })
+})
+
+describe('poseAt', () => {
+  const { grab, idle, walk } = ANIMATIONS
+  const grabMs = (grab.frameCount / grab.fps) * 1000
+
+  it('no idle, primeiro pega a cerveja (uma vez só) e depois entra no loop', () => {
+    expect(poseAt('idle', 0)).toEqual({ name: 'grab', frame: 0 })
+    expect(poseAt('idle', grabMs - 1)).toEqual({ name: 'grab', frame: grab.frameCount - 1 })
+    expect(poseAt('idle', grabMs)).toEqual({ name: 'idle', frame: 0 })
+    expect(poseAt('idle', grabMs + 1000 / idle.fps)).toEqual({ name: 'idle', frame: 1 })
+    expect(poseAt('idle', grabMs + (idle.frameCount * 1000) / idle.fps)).toEqual({ name: 'idle', frame: 0 })
+  })
+  it('sem entrada, faz o loop direto', () => {
+    expect(poseAt('walk', 0)).toEqual({ name: 'walk', frame: 0 })
+    expect(poseAt('walk', (walk.frameCount * 1000) / walk.fps)).toEqual({ name: 'walk', frame: 0 })
+  })
+})
