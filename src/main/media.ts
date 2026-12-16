@@ -1,43 +1,120 @@
-// Lê da central de mídia do Windows (a mesma do controle de volume) se o Spotify está tocando.
-// Não usa login nem a API web do Spotify, e nunca lê o nome da música.
+// Lê do Windows, num processo PowerShell só:
+// - música: na central de mídia (a mesma do controle de volume), se o Spotify está tocando. Sem login, sem API web do
+//   Spotify, e nunca lê o nome da música;
+// - reunião: no registro de privacidade do Windows (o mesmo do ícone de "microfone em uso"), se o Teams está com o
+//   microfone ou a câmera abertos. Só os horários de início e fim do uso; nada da reunião, dos participantes ou do áudio.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { parseMeetingLine } from '../shared/meeting'
 import { parseMediaLine } from '../shared/music'
-import type { MediaStatus } from '../shared/types'
+import type { MediaStatus, MeetingReading } from '../shared/types'
 
 /**
- * Roda num PowerShell de vida longa: consulta a cada 1 s e só escreve quando o status muda.
- * Sai sozinho se o app sumir (PID do pai em BUDDY_PARENT). Sem aspas duplas: vai como argumento.
+ * Roda num PowerShell de vida longa. Só escreve quando algo muda.
+ *
+ * Música: dorme até o Windows avisar de uma mudança. Consultar a cada 1 s atrasava a reação em até 1 s e gastava ~4× mais
+ * CPU. O Windows PowerShell recusa eventos do WinRT no `Register-ObjectEvent`, então o script monta o delegate com
+ * `System.Linq.Expressions`, sem `Add-Type`, que chamaria o `csc.exe` a cada início. O delegate só acorda o laço. Se a
+ * assinatura falhar, volta a consultar a cada 1 s. Os 15 s são só uma rede de segurança.
+ *
+ * Reunião: o registro não avisa quando muda, então o laço acorda a cada 1 s e lê duas chaves (barato). Nessas voltas o
+ * Spotify não é consultado de novo: só quando o evento dele acorda o laço, ou a cada 15 s. `LastUsedTimeStop` = 0 quer
+ * dizer "aberto agora"; se o Teams cair com o microfone aberto, o valor fica preso em 0, por isso confere o processo.
+ *
+ * Se a central de mídia não abrir, avisa `none` e segue só com a reunião (um erro na música não apaga a reunião).
+ * Liga só o que o app pediu (BUDDY_MUSIC, BUDDY_MEETING). Sai sozinho se o app sumir (evento `Exited` do PID em
+ * BUDDY_PARENT). Sem aspas duplas: vai como argumento.
  */
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
-$type = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
-$task = $asTask.MakeGenericMethod($type).Invoke($null, @($type::RequestAsync()))
-$task.Wait(-1) | Out-Null
-$manager = $task.Result
-$parent = [int]$env:BUDDY_PARENT
-$last = ''
+$music = $env:BUDDY_MUSIC -eq '1'
+$meeting = $env:BUDDY_MEETING -eq '1'
+$parent = Get-Process -Id ([int]$env:BUDDY_PARENT)
+$wake = [System.Threading.AutoResetEvent]::new($false)
+function Add-Wake($target, $targetType, $name) {
+  $ev = $targetType.GetEvent($name)
+  $X = [System.Linq.Expressions.Expression]
+  $params = [System.Linq.Expressions.ParameterExpression[]]@($ev.EventHandlerType.GetMethod('Invoke').GetParameters() | ForEach-Object { $X::Parameter($_.ParameterType) })
+  $body = $X::Call($X::Constant($wake), [System.Threading.EventWaitHandle].GetMethod('Set'))
+  $ev.GetAddMethod().Invoke($target, @($X::Lambda($ev.EventHandlerType, $body, $params).Compile())) | Out-Null
+}
+$timeout = 15000
+try {
+  $parent.EnableRaisingEvents = $true
+  Add-Wake $parent ([System.Diagnostics.Process]) 'Exited'
+} catch { $timeout = 1000 }
+if ($music) {
+  try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  $type = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+  $sessionType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSession, Windows.Media.Control, ContentType = WindowsRuntime]
+  $task = $asTask.MakeGenericMethod($type).Invoke($null, @($type::RequestAsync()))
+  $task.Wait(-1) | Out-Null
+  $manager = $task.Result
+  try { Add-Wake $manager $type 'SessionsChanged' } catch { $timeout = 1000 }
+  } catch { $music = $false; [Console]::Out.WriteLine('none'); [Console]::Out.Flush() }
+}
+$consent = 'Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\'
+function Test-InUse($device) {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($consent + $device + '\\MSTeams_8wekyb3d8bbwe')
+  if ($null -eq $key) { return $false }
+  try { return ([long]$key.GetValue('LastUsedTimeStart', 0) -gt 0) -and ([long]$key.GetValue('LastUsedTimeStop', 1) -eq 0) } finally { $key.Close() }
+}
+$poll = if ($meeting) { 1000 } else { $timeout }
+$hooked = $null
+$lastMedia = ''
+$lastMeeting = ''
+$mediaAt = [DateTime]::MinValue
+$woke = $true
 while ($true) {
-  if (-not (Get-Process -Id $parent -ErrorAction SilentlyContinue)) { exit }
-  $status = 'none'
-  foreach ($s in $manager.GetSessions()) {
-    if ($s.SourceAppUserModelId -match 'spotify') {
-      $status = if ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing') { 'playing' } else { 'paused' }
-      break
+  if ($parent.HasExited) { exit }
+  if ($music -and ($woke -or $timeout -le 1000 -or ([DateTime]::UtcNow - $mediaAt).TotalMilliseconds -ge 15000)) {
+    $mediaAt = [DateTime]::UtcNow
+    $status = 'none'
+    foreach ($s in $manager.GetSessions()) {
+      if ($s.SourceAppUserModelId -match 'spotify') {
+        if ($timeout -gt 1000 -and -not [object]::ReferenceEquals($s, $hooked)) {
+          try { Add-Wake $s $sessionType 'PlaybackInfoChanged'; $hooked = $s } catch { $timeout = 1000 }
+        }
+        $status = if ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing') { 'playing' } else { 'paused' }
+        break
+      }
     }
+    if ($status -ne $lastMedia) { [Console]::Out.WriteLine($status); [Console]::Out.Flush(); $lastMedia = $status }
   }
-  if ($status -ne $last) { [Console]::Out.WriteLine($status); [Console]::Out.Flush(); $last = $status }
-  Start-Sleep -Milliseconds 1000
+  if ($meeting) {
+    $mic = Test-InUse 'microphone'
+    $cam = Test-InUse 'webcam'
+    if (($mic -or $cam) -and [System.Diagnostics.Process]::GetProcessesByName('ms-teams').Length -eq 0) { $mic = $false; $cam = $false }
+    $line = 'meeting ' + [int]$mic + ' ' + [int]$cam
+    if ($line -ne $lastMeeting) { [Console]::Out.WriteLine($line); [Console]::Out.Flush(); $lastMeeting = $line }
+  }
+  $woke = $wake.WaitOne($poll)
 }
 `
 
 const RETRY_MS = 5_000
 const MAX_RETRY_MS = 60_000
 
-/** Liga o watcher. Se o PowerShell cair, avisa `none` e tenta de novo (5 s, 10 s… até 60 s). */
-export function startMediaWatcher(onStatus: (s: MediaStatus) => void): { stop(): void } {
+/** O que ler: a música (Spotify) e/ou a reunião (Teams). */
+export interface WatchFlags {
+  music: boolean
+  meeting: boolean
+}
+
+export interface WatchHandlers {
+  media(status: MediaStatus): void
+  meeting(reading: MeetingReading): void
+}
+
+const CLOSED: MeetingReading = { mic: false, cam: false }
+
+/**
+ * Liga o watcher com o que `want` pede; para mudar, pare este e ligue outro. Se o PowerShell cair, avisa `none` e
+ * "fora de reunião" e tenta de novo (5 s, 10 s… até 60 s).
+ */
+export function startMediaWatcher(want: WatchFlags, on: WatchHandlers): { stop(): void } {
   let child: ChildProcess | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
@@ -45,7 +122,8 @@ export function startMediaWatcher(onStatus: (s: MediaStatus) => void): { stop():
 
   const retry = (): void => {
     if (stopped || timer) return
-    onStatus('none')
+    if (want.music) on.media('none')
+    if (want.meeting) on.meeting(CLOSED)
     timer = setTimeout(() => {
       timer = undefined
       start()
@@ -56,15 +134,24 @@ export function startMediaWatcher(onStatus: (s: MediaStatus) => void): { stop():
     child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...process.env, BUDDY_PARENT: String(process.pid) }
+      env: {
+        ...process.env,
+        BUDDY_PARENT: String(process.pid),
+        BUDDY_MUSIC: want.music ? '1' : '0',
+        BUDDY_MEETING: want.meeting ? '1' : '0'
+      }
     })
     child.once('error', retry)
     child.once('exit', retry)
     createInterface({ input: child.stdout! }).on('line', (line) => {
+      // Uma linha que chega depois do stop() é do processo antigo: ligaria de novo o que acabou de ser desligado.
+      if (stopped) return
       const status = parseMediaLine(line)
-      if (!status) return
+      const reading = status ? null : parseMeetingLine(line)
+      if (status && want.music) on.media(status)
+      else if (reading && want.meeting) on.meeting(reading)
+      else return
       failures = 0
-      onStatus(status)
     })
   }
 

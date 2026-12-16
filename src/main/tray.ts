@@ -59,8 +59,8 @@ export interface TrayActions {
   applyMouse(): void
   /** Reenvia ao renderer as preferências que ele usa (trava, forçar animações). */
   sendPrefs(): void
-  /** Liga ou desliga a leitura do Spotify conforme as configurações (música e boneco visível). */
-  applyMusic(): void
+  /** Liga, desliga ou reinicia a leitura do Windows (Spotify e Teams) conforme as configurações. */
+  applyWatcher(): void
 }
 
 export function createTray(win: BrowserWindow, settings: Settings, actions: TrayActions): Tray {
@@ -118,7 +118,7 @@ export function createTray(win: BrowserWindow, settings: Settings, actions: Tray
         click: (item) => {
           update({ hideBuddy: item.checked })
           actions.sendPrefs()
-          actions.applyMusic()
+          actions.applyWatcher()
         }
       },
       { label: 'Opacidade', submenu: [1, 0.8, 0.6].map(opacityItem) },
@@ -137,7 +137,16 @@ export function createTray(win: BrowserWindow, settings: Settings, actions: Tray
         checked: settings.music,
         click: (item) => {
           update({ music: item.checked })
-          actions.applyMusic()
+          actions.applyWatcher()
+        }
+      },
+      {
+        label: 'Reagir a reuniões',
+        type: 'checkbox',
+        checked: settings.meeting,
+        click: (item) => {
+          update({ meeting: item.checked })
+          actions.applyWatcher()
         }
       },
       {

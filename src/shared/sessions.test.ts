@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { IDLE_AFTER_MS, parseHookEvent, SessionTracker, toolToState } from './sessions'
-import type { HookEvent } from './types'
+import { GONE_AFTER_MS, IDLE_AFTER_MS, parseHookEvent, sameCrew, SessionTracker, toolToState } from './sessions'
+import { MAX_BUDDIES, type HookEvent } from './types'
 
 const ev = (hook_event_name: HookEvent['hook_event_name'], session_id = 'a', tool_name?: string): HookEvent => ({
   hook_event_name,
@@ -57,66 +57,119 @@ describe('parseHookEvent', () => {
 })
 
 describe('SessionTracker', () => {
-  it('começa em idle', () => {
-    expect(new SessionTracker().current(0)).toBe('idle')
+  /** Estado do boneco de cada slot. */
+  const states = (t: SessionTracker, now: number): Record<number, string> =>
+    Object.fromEntries(t.crew(now).map((m) => [m.slot, m.state]))
+
+  it('sem sessões, um boneco só, parado', () => {
+    expect(new SessionTracker().crew(0)).toEqual([{ slot: 0, state: 'idle' }])
   })
 
   it('pensa depois do prompt, até a primeira ferramenta', () => {
     const t = new SessionTracker()
     t.apply(ev('UserPromptSubmit'), 0)
-    expect(t.current(0)).toBe('thinking')
+    expect(t.crew(0)).toEqual([{ slot: 0, state: 'thinking' }])
     t.apply(ev('PreToolUse', 'a', 'Read'), 1)
-    expect(t.current(1)).toBe('reading')
+    expect(t.crew(1)).toEqual([{ slot: 0, state: 'reading' }])
   })
 
   it('PostToolUse mantém a última ferramenta (sem piscar entre uma e outra)', () => {
     const t = new SessionTracker()
     t.apply(ev('PreToolUse', 'a', 'Edit'), 0)
     t.apply(ev('PostToolUse', 'a', 'Edit'), 1)
-    expect(t.current(1)).toBe('hammering')
+    expect(states(t, 1)).toEqual({ 0: 'hammering' })
   })
 
-  it('PostToolUse sem evento anterior não inventa estado', () => {
+  it('PostToolUse sem evento anterior não inventa sessão', () => {
     const t = new SessionTracker()
     t.apply(ev('PostToolUse', 'a', 'Edit'), 0)
-    expect(t.current(0)).toBe('idle')
+    t.apply(ev('PreToolUse', 'b', 'Bash'), 1)
+    expect(t.crew(1)).toEqual([{ slot: 0, state: 'typing' }])
   })
 
   it.each([
     ['Notification', 'waving'],
     ['StopFailure', 'dizzy'],
-    ['Stop', 'idle'],
-    ['SessionEnd', 'idle']
+    ['Stop', 'idle']
   ] as const)('%s → %s', (name, state) => {
     const t = new SessionTracker()
     t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
     t.apply(ev(name), 1)
-    expect(t.current(1)).toBe(state)
+    expect(states(t, 1)).toEqual({ 0: state })
   })
 
-  it('sem eventos por 3 min, volta para idle', () => {
+  it('SessionStart mostra o boneco parado já ao abrir; depois de /compact, ele continua no que estava', () => {
     const t = new SessionTracker()
     t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
-    expect(t.current(IDLE_AFTER_MS - 1)).toBe('typing')
-    expect(t.current(IDLE_AFTER_MS)).toBe('idle')
+    t.apply(ev('SessionStart', 'b'), 1)
+    expect(states(t, 1)).toEqual({ 0: 'typing', 1: 'idle' })
+    t.apply(ev('SessionStart', 'a'), 2)
+    expect(states(t, 2)).toEqual({ 0: 'typing', 1: 'idle' })
   })
 
-  it('a sessão ativa mais recente vence', () => {
-    const t = new SessionTracker()
-    t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
-    t.apply(ev('PreToolUse', 'b', 'Read'), 1)
-    expect(t.current(1)).toBe('reading')
-    t.apply(ev('PreToolUse', 'a', 'Edit'), 2)
-    expect(t.current(2)).toBe('hammering')
-  })
-
-  it('uma sessão que terminou não esconde outra que ainda trabalha', () => {
+  it('cada sessão tem o próprio boneco, cada um no seu estado', () => {
     const t = new SessionTracker()
     t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
     t.apply(ev('PreToolUse', 'b', 'Read'), 1)
-    t.apply(ev('Stop', 'b'), 2)
-    expect(t.current(2)).toBe('typing')
-    t.apply(ev('SessionEnd', 'a'), 3)
-    expect(t.current(3)).toBe('idle')
+    t.apply(ev('Stop', 'c'), 2)
+    expect(t.crew(2)).toEqual([
+      { slot: 0, state: 'typing' },
+      { slot: 1, state: 'reading' },
+      { slot: 2, state: 'idle' }
+    ])
+  })
+
+  it('o slot (a cor) não muda quando outra sessão fecha', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+    t.apply(ev('PreToolUse', 'b', 'Read'), 1)
+    t.apply(ev('SessionEnd', 'a'), 2)
+    expect(t.crew(2)).toEqual([{ slot: 1, state: 'reading' }])
+    // Quem chega depois pega o menor slot livre.
+    t.apply(ev('PreToolUse', 'c', 'Edit'), 3)
+    expect(states(t, 3)).toEqual({ 0: 'hammering', 1: 'reading' })
+  })
+
+  it('sem sessões, quem fica na cadeira é o último boneco, e a próxima sessão fica com ele', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+    t.apply(ev('PreToolUse', 'b', 'Read'), 1)
+    t.apply(ev('SessionEnd', 'a'), 2)
+    t.apply(ev('SessionEnd', 'b'), 3)
+    expect(t.crew(3)).toEqual([{ slot: 1, state: 'idle' }])
+    t.apply(ev('UserPromptSubmit', 'c'), 4)
+    expect(t.crew(4)).toEqual([{ slot: 1, state: 'thinking' }])
+  })
+
+  it(`no máximo ${MAX_BUDDIES} bonecos; a sessão com o evento mais antigo cede o lugar e volta quando outra fecha`, () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+    t.apply(ev('PreToolUse', 'b', 'Read'), 1)
+    t.apply(ev('PreToolUse', 'c', 'Edit'), 2)
+    t.apply(ev('PreToolUse', 'd', 'WebSearch'), 3)
+    expect(t.crew(3)).toHaveLength(MAX_BUDDIES)
+    expect(states(t, 3)).toEqual({ 0: 'searching', 1: 'reading', 2: 'hammering' })
+    t.apply(ev('SessionEnd', 'b'), 4)
+    expect(states(t, 4)).toEqual({ 0: 'searching', 1: 'typing', 2: 'hammering' })
+  })
+
+  it('sem eventos por 3 min, vai para a cadeira; por 30 min, vai embora', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+    t.apply(ev('PreToolUse', 'b', 'Read'), 0)
+    expect(states(t, IDLE_AFTER_MS - 1)).toEqual({ 0: 'typing', 1: 'reading' })
+    expect(states(t, IDLE_AFTER_MS)).toEqual({ 0: 'idle', 1: 'idle' })
+    t.apply(ev('PreToolUse', 'b', 'Read'), IDLE_AFTER_MS)
+    expect(t.crew(GONE_AFTER_MS)).toEqual([{ slot: 1, state: 'idle' }])
+  })
+})
+
+describe('sameCrew', () => {
+  it('compara slot e estado de cada boneco', () => {
+    const a = [{ slot: 0, state: 'idle' as const }]
+    expect(sameCrew(a, [{ slot: 0, state: 'idle' }])).toBe(true)
+    expect(sameCrew(a, [{ slot: 1, state: 'idle' }])).toBe(false)
+    expect(sameCrew(a, [{ slot: 0, state: 'typing' }])).toBe(false)
+    expect(sameCrew(a, [...a, { slot: 1, state: 'idle' }])).toBe(false)
   })
 })

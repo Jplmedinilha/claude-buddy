@@ -12,13 +12,15 @@ export interface Settings {
   forceMotion: boolean
   /** Põe fone e dança quando o Spotify está tocando. */
   music: boolean
+  /** Luz "no ar", headset e webcam quando o Teams está em reunião. */
+  meeting: boolean
   /** Só o card: sem bonequinho, cadeira e cooler. */
   hideBuddy: boolean
   /** Card pequeno, só com as barras. */
   compact: boolean
 }
 
-const DEFAULTS: Settings = { locked: false, clickThrough: false, opacity: 1, forceMotion: false, music: true, hideBuddy: false, compact: false }
+const DEFAULTS: Settings = { locked: false, clickThrough: false, opacity: 1, forceMotion: false, music: true, meeting: true, hideBuddy: false, compact: false }
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
 export function loadSettings(): Settings {

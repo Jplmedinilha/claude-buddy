@@ -1,7 +1,9 @@
-import { HOOK_EVENTS, type BuddyState, type HookEvent } from './types'
+import { HOOK_EVENTS, MAX_BUDDIES, type BuddyState, type CrewMember, type HookEvent } from './types'
 
 /** Sessão sem eventos por este tempo conta como parada (o Claude Code não avisa quando o usuário interrompe). */
 export const IDLE_AFTER_MS = 3 * 60 * 1000
+/** Sessão sem eventos por este tempo conta como fechada (terminal fechado sem `SessionEnd`): o boneco vai embora. */
+export const GONE_AFTER_MS = 30 * 60 * 1000
 
 const MAX_ID = 200
 
@@ -40,34 +42,83 @@ export function parseHookEvent(json: unknown): HookEvent | null {
 interface Session {
   state: BuddyState
   at: number
+  /** `null` = sessão sem boneco na tela (já há outras 3 mais recentes). */
+  slot: number | null
 }
 
+/** Compara duas listas de bonequinhos (o main só manda quando muda). */
+export const sameCrew = (a: readonly CrewMember[], b: readonly CrewMember[]): boolean =>
+  a.length === b.length && a.every((m, i) => m.slot === b[i].slot && m.state === b[i].state)
+
 /**
- * Estado por sessão do Claude Code. Mostra a sessão ativa (não idle) com o evento mais recente:
- * assim uma sessão que acabou de terminar não esconde outra que ainda está trabalhando.
+ * Estado por sessão do Claude Code: cada sessão ganha um bonequinho (até `MAX_BUDDIES`) e fica com o mesmo slot,
+ * e portanto a mesma cor, até fechar. Com mais sessões que bonecos, a que mandou evento há mais tempo cede o lugar.
  */
 export class SessionTracker {
   private readonly sessions = new Map<string, Session>()
+  /** Slot do último boneco que sobrou. Sem sessões, é ele que fica na cadeira, para não trocar de cor. */
+  private lastSlot = 0
 
   apply(e: HookEvent, now: number): void {
     const prev = this.sessions.get(e.session_id)
     const state = this.next(e, prev)
     if (state === null) return
-    if (e.hook_event_name === 'SessionEnd') this.sessions.delete(e.session_id)
-    else this.sessions.set(e.session_id, { state, at: now })
+    if (e.hook_event_name === 'SessionEnd') return this.remove(e.session_id)
+    const s = prev ?? { state, at: now, slot: null }
+    s.state = state
+    s.at = now
+    this.sessions.set(e.session_id, s)
+    s.slot ??= this.freeSlot() ?? this.bump()
   }
 
-  current(now: number): BuddyState {
-    let best: Session | null = null
-    for (const [id, s] of this.sessions) {
-      if (now - s.at >= IDLE_AFTER_MS) this.sessions.delete(id)
-      else if (s.state !== 'idle' && (!best || s.at > best.at)) best = s
+  /** Os bonequinhos agora: sessões paradas há 3 min ficam em idle; há 30 min, vão embora. */
+  crew(now: number): CrewMember[] {
+    for (const [id, s] of this.sessions) if (now - s.at >= GONE_AFTER_MS) this.remove(id)
+    const crew: CrewMember[] = []
+    for (const s of this.sessions.values()) {
+      if (s.slot !== null) crew.push({ slot: s.slot, state: now - s.at >= IDLE_AFTER_MS ? 'idle' : s.state })
     }
-    return best?.state ?? 'idle'
+    crew.sort((a, b) => a.slot - b.slot)
+    return crew.length > 0 ? crew : [{ slot: this.lastSlot, state: 'idle' }]
+  }
+
+  private slotted(): Session[] {
+    return [...this.sessions.values()].filter((s) => s.slot !== null)
+  }
+
+  /** O menor slot livre. A primeira sessão depois de um tempo sem nenhuma fica com o boneco que já está na tela. */
+  private freeSlot(): number | null {
+    const used = new Set(this.slotted().map((s) => s.slot))
+    if (used.size === 0) return this.lastSlot
+    for (let slot = 0; slot < MAX_BUDDIES; slot++) if (!used.has(slot)) return slot
+    return null
+  }
+
+  /** Tira o boneco da sessão com o evento mais antigo e devolve o slot dele. */
+  private bump(): number {
+    const oldest = this.slotted().reduce((a, b) => (b.at < a.at ? b : a))
+    const slot = oldest.slot!
+    oldest.slot = null
+    return slot
+  }
+
+  private remove(id: string): void {
+    const s = this.sessions.get(id)
+    if (!s) return
+    this.sessions.delete(id)
+    if (s.slot === null) return
+    // O lugar vago fica com a sessão sem boneco mais recente, se houver.
+    let next: Session | null = null
+    for (const o of this.sessions.values()) if (o.slot === null && (!next || o.at > next.at)) next = o
+    if (next) next.slot = s.slot
+    if (this.slotted().length === 0) this.lastSlot = s.slot
   }
 
   private next(e: HookEvent, prev: Session | undefined): BuddyState | null {
     switch (e.hook_event_name) {
+      case 'SessionStart':
+        // Também chega depois de /compact e ao retomar uma sessão: aí ela continua no que estava.
+        return prev ? prev.state : 'idle'
       case 'UserPromptSubmit':
         return 'thinking'
       case 'PreToolUse':

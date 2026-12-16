@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-export const EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'SessionEnd']
+export const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'SessionEnd']
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse'])
 /** Reconhece os nossos hooks pelo nome do script, mesmo que o projeto tenha mudado de pasta. */
 const MARKER = 'buddy-hook.js'

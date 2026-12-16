@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { BuddyApi, BuddyState, MusicState, UsageSnapshot, WidgetPrefs } from '../shared/types'
+import type { BuddyApi, CrewMember, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../shared/types'
 
 /** Assina um canal main → renderer e devolve a função que cancela a assinatura. */
 function subscribe<T>(channel: string) {
@@ -14,8 +14,9 @@ const api: BuddyApi = {
   ready: () => ipcRenderer.send('buddy:ready'),
   onPrefs: subscribe<WidgetPrefs>('buddy:prefs'),
   onUsage: subscribe<UsageSnapshot>('buddy:usage'),
-  onState: subscribe<BuddyState>('buddy:state'),
+  onCrew: subscribe<CrewMember[]>('buddy:crew'),
   onMusic: subscribe<MusicState>('buddy:music'),
+  onMeeting: subscribe<MeetingState>('buddy:meeting'),
   setInteractive: (interactive) => ipcRenderer.send('buddy:interactive', interactive),
   drag: (active) => ipcRenderer.send('buddy:drag', active)
 }

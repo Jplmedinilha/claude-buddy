@@ -23,9 +23,9 @@ const NOTE = ['.ss', '.s.', 'ss.', 'ss.'] as const
 
 export type PhonesPose = 'off' | 'high' | 'low' | 'on'
 
-/** Quanto o fone está acima da cabeça em cada pose (pôr e tirar = ele descendo e subindo). */
-const LIFT: Record<Exclude<PhonesPose, 'off'>, number> = { high: 4, low: 2, on: 0 }
-const PHONES_STEP_MS = 250
+/** Quanto o fone (ou o headset) está acima da cabeça em cada pose (pôr e tirar = ele descendo e subindo). */
+export const LIFT: Record<Exclude<PhonesPose, 'off'>, number> = { high: 4, low: 2, on: 0 }
+export const PHONES_STEP_MS = 250
 
 /** Pose do fone `now - changedAt` ms depois de ligar (`on`) ou desligar o fone. */
 export function phonesPose(on: boolean, changedAt: number, now: number): PhonesPose {

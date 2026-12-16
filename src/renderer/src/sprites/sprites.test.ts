@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { compose, fromMatrices } from './draw'
+import { boundsOf, colorOf, compose, fromMatrices, TINTS } from './draw'
 import { standing } from './parts'
-import { BUDDY_STATES } from '../../../shared/types'
+import { BUDDY_STATES, MAX_BUDDIES } from '../../../shared/types'
 import { ANIMATIONS, poseAt, TRANSITIONS } from './index'
 import { ART } from './types'
 
@@ -83,5 +83,50 @@ describe('poseAt', () => {
   it('sem entrada, faz o loop direto', () => {
     expect(poseAt('walk', 0)).toEqual({ name: 'walk', frame: 0 })
     expect(poseAt('walk', (walk.frameCount * 1000) / walk.fps)).toEqual({ name: 'walk', frame: 0 })
+  })
+})
+
+describe('cor de cada boneco', () => {
+  /** Matiz (0–360°) de uma cor #RRGGBB. */
+  const hue = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    const max = Math.max(r, g, b)
+    const d = max - Math.min(r, g, b)
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+    return (h * 60 + 360) % 360
+  }
+
+  it(`uma cor por boneco (${MAX_BUDDIES}), todas laranja e diferentes entre si`, () => {
+    expect(TINTS).toHaveLength(MAX_BUDDIES)
+    for (const [body, shade] of TINTS) {
+      expect(hue(body)).toBeGreaterThanOrEqual(8)
+      expect(hue(body)).toBeLessThanOrEqual(40)
+      expect(hue(shade)).toBeGreaterThanOrEqual(8)
+      expect(hue(shade)).toBeLessThanOrEqual(40)
+    }
+    expect(new Set(TINTS.map(([body]) => body)).size).toBe(MAX_BUDDIES)
+  })
+  it('só o corpo (o, O) muda; chapéu, óculos e objetos ficam iguais', () => {
+    expect(colorOf(1, 0)).not.toBe(colorOf(1, 1))
+    expect(colorOf(2, 0)).not.toBe(colorOf(2, 2))
+    for (let idx = 3; idx < 17; idx++) expect(colorOf(idx, 2)).toBe(colorOf(idx, 0))
+  })
+})
+
+describe('espaço ocupado (bounds)', () => {
+  it('primeira e última coluna com pixel, relativas à origem', () => {
+    expect(boundsOf([compose({ px: ['o..o'], x: 10, y: 0 })], 12)).toEqual({ left: -2, right: 2 })
+  })
+  it.each(Object.entries(ANIMATIONS))('%s cabe no frame', (_name, anim) => {
+    expect(anim.bounds!.left).toBeGreaterThanOrEqual(-anim.originX)
+    expect(anim.bounds!.right).toBeLessThanOrEqual(ART - anim.originX)
+  })
+})
+
+describe('sentado na beirada do card', () => {
+  it('o chão fica no assento: as pernas passam da borda e ficam penduradas', async () => {
+    const { perched } = await import('./perched')
+    expect(perched.baseY).toBeLessThan(ART)
+    expect(perched.baseY).toBeGreaterThan(ART - 6)
   })
 })

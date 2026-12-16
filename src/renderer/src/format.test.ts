@@ -4,6 +4,7 @@ import {
   elapsedFraction,
   FIVE_H,
   isHigh,
+  meetingLabel,
   resetLabel,
   sessionNowLabel,
   STALE_AFTER_MS,
@@ -118,5 +119,12 @@ describe('usageDetail (tooltip do modo compacto)', () => {
   it('sem dados, mostra o motivo', () => {
     expect(usageDetail('Esta semana', null, now, 'Carregando…')).toBe('Esta semana: carregando…')
     expect(usageDetail('Esta semana', { utilization: null, resetsAt }, now, 'Sem dados')).toBe('Esta semana: sem dados')
+  })
+})
+
+describe('meetingLabel', () => {
+  it('diz se está em reunião e se a câmera está ligada', () => {
+    expect(meetingLabel({ inMeeting: true, camera: false })).toBe('Em reunião no Teams')
+    expect(meetingLabel({ inMeeting: true, camera: true })).toBe('Em reunião no Teams · câmera ligada')
   })
 })

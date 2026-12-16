@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest'
+import { cardFor, WIN, type Rect } from '../../shared/layout'
+import { BUDDY_STATES, MAX_BUDDIES, type BuddyState, type CrewMember } from '../../shared/types'
+import { bodySpan, BODY_HALF, goalKey, goalSpan, overlaps, reservedSpan, SCENE_GAP, SCENE_KINDS, Stage, type SceneKind } from './stage'
+import { placesFor } from './world'
+
+const U = 3
+const NORMAL = cardFor(false)
+const COMPACT = cardFor(true)
+
+/** Sorteio com semente (mulberry32): o mesmo teste sempre faz as mesmas escolhas. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const crew = (...states: (BuddyState | null)[]): CrewMember[] =>
+  states.flatMap((state, slot) => (state === null ? [] : [{ slot, state }]))
+
+function stageWith(card: Rect, states: (BuddyState | null)[], rng: () => number = () => 0): Stage {
+  const s = new Stage({ unit: U, rng })
+  s.setCard(card, 0)
+  s.setCrew(crew(...states), 0)
+  return s
+}
+
+const goalOf = (s: Stage, slot: number) => s.cast().find((c) => c.slot === slot)!.goal
+
+/** Todo mundo chega onde devia (o loop de desenho avisaria). */
+const arriveAll = (s: Stage, now: number): void => {
+  for (const c of s.cast()) s.arrived(c.slot, goalKey(c.goal), now)
+}
+
+/**
+ * Ninguém em cima de ninguém: o corpo de um nunca encosta em nada do outro (corpo, bancada, placa...). Numa cena a
+ * dois, os dois chegam perto de propósito, mas os corpos continuam sem se encostar. E nada para no canto da webcam.
+ */
+function expectApart(s: Stage, card: Rect): void {
+  const cast = s.cast().filter((c) => !c.leaving)
+  const scene = s.current
+  for (const a of cast) {
+    const span = goalSpan(a.goal, U)
+    expect(overlaps(span, reservedSpan(card)), `slot ${a.slot} na webcam: ${JSON.stringify(a.goal)}`).toBe(false)
+    expect(a.goal.spot.x - BODY_HALF * U).toBeGreaterThanOrEqual(0)
+    expect(a.goal.spot.x + BODY_HALF * U).toBeLessThanOrEqual(WIN.w)
+    for (const b of cast) {
+      if (a === b) continue
+      const pair = !!scene && scene.actors.includes(a.slot) && scene.actors.includes(b.slot)
+      const other = pair ? bodySpan(b.goal.spot, U) : goalSpan(b.goal, U)
+      expect(overlaps(bodySpan(a.goal.spot, U), other), `${a.slot} ${JSON.stringify(a.goal)} × ${b.slot} ${JSON.stringify(b.goal)}`).toBe(
+        false
+      )
+    }
+  }
+}
+
+describe('um boneco só (como antes)', () => {
+  it('parado fica na cadeira; trabalhando, no ponto de trabalho perto dela', () => {
+    const s = stageWith(NORMAL, ['idle'])
+    expect(goalOf(s, 0)).toEqual({ spot: placesFor(NORMAL).rest.chair, anim: 'idle', flip: false, sync: false })
+    s.setCrew(crew('typing'), 1)
+    expect(goalOf(s, 0)).toEqual({ spot: placesFor(NORMAL).work[0], anim: 'typing', flip: false, sync: false })
+  })
+
+  it('nunca faz cena nem troca de lugar', () => {
+    const s = stageWith(NORMAL, ['idle'])
+    for (let t = 0; t < 600_000; t += 1_000) expect(s.tick(t)).toBe(false)
+    expect(goalOf(s, 0).spot).toEqual(placesFor(NORMAL).rest.chair)
+  })
+})
+
+describe.each([
+  ['normal', NORMAL],
+  ['compacto', COMPACT]
+])('card %s', (_mode, card) => {
+  it(`há lugar de trabalho e de descanso para ${MAX_BUDDIES}`, () => {
+    const p = placesFor(card)
+    expect(p.work.length).toBeGreaterThanOrEqual(MAX_BUDDIES)
+    expect(Object.keys(p.rest)).toHaveLength(MAX_BUDDIES)
+  })
+
+  it('cada um no seu lugar, em qualquer combinação de estados', () => {
+    const options: (BuddyState | null)[] = [null, 'idle', 'typing', 'hammering', 'dizzy', 'thinking', 'waving']
+    for (const a of options) for (const b of options) for (const c of options) {
+      const states = [a ?? 'idle', b, c]
+      const s = stageWith(card, states)
+      expectApart(s, card)
+      const spots = s.cast().map((m) => `${m.goal.spot.floor}:${m.goal.spot.x}`)
+      expect(new Set(spots).size).toBe(spots.length)
+    }
+  })
+
+  it('quem troca de ferramenta continua no mesmo ponto; quem termina volta para a mesma cadeira', () => {
+    const s = stageWith(card, ['idle', 'idle'])
+    const home = goalOf(s, 1).spot
+    s.setCrew(crew('typing', 'reading'), 1)
+    const desk = goalOf(s, 1).spot
+    s.setCrew(crew('hammering', 'searching'), 2)
+    expect(goalOf(s, 1).spot).toEqual(desk)
+    s.setCrew(crew('hammering', 'idle'), 3)
+    if (!s.current) expect(goalOf(s, 1).spot).toEqual(home)
+  })
+
+  it('nunca um em cima do outro, em qualquer sequência (sorteio com semente)', () => {
+    const kinds = new Set<SceneKind>()
+    for (let seed = 1; seed <= 25; seed++) {
+      const pick = seeded(seed * 7919)
+      const s = new Stage({ unit: U, rng: seeded(seed) })
+      s.setCard(card, 0)
+      const states: (BuddyState | null)[] = ['idle', null, null]
+      s.setCrew(crew(...states), 0)
+      for (let now = 500; now < 240_000; now += 500) {
+        if (pick() < 0.12) {
+          const slot = Math.floor(pick() * MAX_BUDDIES)
+          states[slot] = states[slot] !== null && pick() < 0.25 ? null : BUDDY_STATES[Math.floor(pick() * BUDDY_STATES.length)]
+          if (!states.some((st) => st !== null)) states[0] = 'idle'
+          s.setCrew(crew(...states), now)
+        }
+        if (pick() < 0.7) arriveAll(s, now)
+        s.tick(now)
+        if (s.current) kinds.add(s.current.kind)
+        expectApart(s, card)
+      }
+    }
+    expect([...kinds].sort()).toEqual([...SCENE_KINDS].sort())
+  })
+})
+
+describe('cenas', () => {
+  it('ajudar: vai até o lado de quem digita, virado para ele; acaba quando ele para de digitar', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'])
+    const desk = goalOf(s, 0)
+    expect(s.play('help', 1)).toBe(true)
+    expect(s.current).toEqual({ kind: 'help', actors: [0, 1] })
+    expect(goalOf(s, 0)).toEqual(desk)
+    const helper = goalOf(s, 1)
+    expect(helper.anim).toBe('helping')
+    expect(Math.abs(helper.spot.x - desk.spot.x)).toBe(SCENE_GAP.help * U)
+    expect(helper.flip).toBe(helper.spot.x > desk.spot.x)
+    s.setCrew(crew('reading', 'idle'), 2)
+    expect(s.current).toBeNull()
+    expect(goalOf(s, 1).anim).toBe('idle')
+  })
+
+  it('quem ajuda volta a trabalhar na hora se a sessão dele começar', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'])
+    s.play('help', 1)
+    s.setCrew(crew('typing', 'thinking'), 2)
+    expect(s.current).toBeNull()
+    expect(goalOf(s, 1).anim).toBe('thinking')
+    expectApart(s, NORMAL)
+  })
+
+  it('segurar a bancada: sempre do lado direito de quem martela, virado para a esquerda', () => {
+    const s = stageWith(NORMAL, ['hammering', 'idle'])
+    const desk = goalOf(s, 0).spot
+    expect(s.play('hold', 1)).toBe(true)
+    expect(goalOf(s, 1)).toMatchObject({ anim: 'holding', flip: true, spot: { x: desk.x + SCENE_GAP.hold * U, floor: desk.floor } })
+  })
+
+  it('tapinha: quando alguém fica tonto, um parado vem na hora', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'])
+    s.setCrew(crew('dizzy', 'idle'), 1)
+    expect(s.current).toEqual({ kind: 'pat', actors: [0, 1] })
+    expect(goalOf(s, 1).anim).toBe('patting')
+  })
+
+  it('toca-aqui: quem terminou fica onde trabalhava e o outro vem até ele; os dois batem juntos', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'])
+    const desk = goalOf(s, 0).spot
+    s.setCrew(crew('idle', 'idle'), 1)
+    expect(s.current?.kind).toBe('highFive')
+    const [a, b] = [goalOf(s, 0), goalOf(s, 1)]
+    expect(a).toMatchObject({ spot: desk, anim: 'highFive', sync: true })
+    expect(b).toMatchObject({ anim: 'highFive', sync: true })
+    expect(Math.abs(b.spot.x - a.spot.x)).toBe(SCENE_GAP.highFive * U)
+    expect(a.flip).not.toBe(b.flip)
+  })
+
+  it('a cena só conta o tempo depois que os dois chegam, e aí cada um volta para o seu lugar', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'])
+    s.setCrew(crew('idle', 'idle'), 1)
+    expect(s.tick(10_000)).toBe(false)
+    arriveAll(s, 10_000)
+    expect(s.tick(12_999)).toBe(false)
+    expect(s.tick(13_000)).toBe(true)
+    expect(s.current).toBeNull()
+    expect(s.cast().map((c) => c.goal.anim).sort()).toEqual(['idle', 'idle'])
+  })
+
+  it('brinde: dois parados se encontram de frente, a mesma distância do ponto de encontro', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle'])
+    expect(s.play('toast', 1)).toBe(true)
+    const [a, b] = [goalOf(s, 0), goalOf(s, 1)].sort((x, y) => x.spot.x - y.spot.x)
+    expect(b.spot.x - a.spot.x).toBe(SCENE_GAP.toast * U)
+    expect([a.flip, b.flip]).toEqual([false, true])
+    expect(a.anim).toBe('toasting')
+    // Só os dois: brindam na frente do cooler, entre as cadeiras.
+    expect(a.spot.floor).toBe('ground')
+  })
+
+  it('começa sozinha de tempos em tempos', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'])
+    let t = 0
+    while (!s.current && t < 120_000) s.tick((t += 500))
+    expect(s.current).not.toBeNull()
+  })
+
+  it('sem quem fazer a cena, o debug não inventa', () => {
+    expect(stageWith(NORMAL, ['reading', 'idle']).play('help', 1)).toBe(false)
+    expect(stageWith(NORMAL, ['typing']).play('help', 1)).toBe(false)
+  })
+
+  it('com movimento reduzido, nada de cenas nem trocas de lugar', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle', 'idle'])
+    s.setMotion(false, 0)
+    for (let t = 0; t < 600_000; t += 1_000) s.tick(t)
+    s.setCrew(crew('dizzy', 'idle', 'idle'), 600_000)
+    expect(s.current).toBeNull()
+  })
+
+  it.each(SCENE_KINDS)('%s: os corpos não se encostam na distância da cena', (kind) => {
+    expect(SCENE_GAP[kind]).toBeGreaterThan(2 * BODY_HALF)
+  })
+})
+
+describe('troca de lugar', () => {
+  it('de tempos em tempos alguém muda de lugar, sem ninguém se encostar', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle', 'idle'], seeded(3))
+    const before = s.cast().map((c) => goalKey(c.goal))
+    let t = 0
+    let moved = false
+    while (!moved && t < 300_000) {
+      s.tick((t += 1_000))
+      arriveAll(s, t)
+      if (!s.current) moved = s.cast().some((c, i) => goalKey(c.goal) !== before[i])
+      expectApart(s, NORMAL)
+    }
+    expect(moved).toBe(true)
+  })
+
+  it('pelo debug, troca na hora', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle'], seeded(5))
+    const before = s.cast().map((c) => goalKey(c.goal)).join()
+    expect(s.play('shuffle', 1)).toBe(true)
+    expect(s.cast().map((c) => goalKey(c.goal)).join()).not.toBe(before)
+  })
+})
+
+describe('chegar e ir embora', () => {
+  it('quem já estava ao abrir aparece no lugar; quem chega depois vem andando de fora', () => {
+    const s = stageWith(NORMAL, ['idle', 'typing'])
+    expect(s.cast().map((c) => c.enter)).toEqual([false, false])
+    s.setCrew(crew('idle', 'typing', 'reading'), 1)
+    expect(s.cast()[2].enter).toBe(true)
+    arriveAll(s, 2)
+    expect(s.cast()[2].enter).toBe(false)
+  })
+
+  it('quem sai vai andando até a saída e some; a segunda cadeira some junto', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle'])
+    expect(s.showsChair2).toBe(true)
+    s.setCrew(crew('idle'), 1)
+    const gone = s.cast()[1]
+    expect(gone).toMatchObject({ slot: 1, leaving: true, goal: { spot: placesFor(NORMAL).exit } })
+    expect(s.showsChair2).toBe(true)
+    s.arrived(1, goalKey(gone.goal), 2)
+    expect(s.cast().map((c) => c.slot)).toEqual([0])
+    expect(s.showsChair2).toBe(false)
+    // Sozinho de novo: volta para a cadeira de sempre.
+    expect(goalOf(s, 0).spot).toEqual(placesFor(NORMAL).rest.chair)
+  })
+
+  it('trocar o card muda os lugares na hora (o boneco não fica flutuando na altura antiga)', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle', 'idle'])
+    s.setCard(COMPACT, 1)
+    const p = placesFor(COMPACT)
+    for (const c of s.cast()) {
+      const all = [...p.work, ...Object.values(p.rest)]
+      expect(all).toContainEqual(c.goal.spot)
+    }
+    expectApart(s, COMPACT)
+  })
+})

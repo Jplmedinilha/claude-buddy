@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { cardFor } from '../../shared/layout'
-import type { BuddyState, MusicState, UsageSnapshot, WidgetPrefs } from '../../shared/types'
-import { Buddy, Prop } from './components/Buddy'
-import { beachChair, cooler } from './sprites/idle'
+import type { BuddyState, CrewMember, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../../shared/types'
+import { Crew, type PlayRequest } from './components/Crew'
 import { DebugPanel } from './components/DebugPanel'
 import { UsageCard } from './components/UsageCard'
+import { PLAY_SETUP, withDebug } from './debug'
+import type { Play } from './stage'
 
 const LOADING: UsageSnapshot = { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null }
 const DEFAULT_PREFS: WidgetPrefs = { locked: false, forceMotion: false, hideBuddy: false, compact: false }
@@ -13,16 +14,28 @@ const PLAYING: MusicState = { playing: true, headphones: true }
 export function App() {
   const [prefs, setPrefs] = useState(DEFAULT_PREFS)
   const [usage, setUsage] = useState(LOADING)
-  const [state, setState] = useState<BuddyState>('idle')
+  /** `null` até o main mandar: quem já estava trabalhando aparece direto no lugar, sem entrar andando. */
+  const [crew, setCrew] = useState<CrewMember[] | null>(null)
   const [forced, setForced] = useState<BuddyState | null>(null)
+  const [size, setSize] = useState<number | null>(null)
+  const [play, setPlay] = useState<PlayRequest | null>(null)
   /** `null` até o main mandar o primeiro estado (para não animar o fone ao abrir). */
   const [music, setMusic] = useState<MusicState | null>(null)
   const [forcedMusic, setForcedMusic] = useState(false)
+  /** `null` até o main mandar (abriu no meio da reunião = tudo já no lugar, sem animação de entrada). */
+  const [meeting, setMeeting] = useState<MeetingState | null>(null)
+  const [forcedMeeting, setForcedMeeting] = useState<MeetingState | null>(null)
   const [debug, setDebug] = useState(false)
   const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
-    const offs = [window.buddy.onPrefs(setPrefs), window.buddy.onUsage(setUsage), window.buddy.onState(setState), window.buddy.onMusic(setMusic)]
+    const offs = [
+      window.buddy.onPrefs(setPrefs),
+      window.buddy.onUsage(setUsage),
+      window.buddy.onCrew(setCrew),
+      window.buddy.onMusic(setMusic),
+      window.buddy.onMeeting(setMeeting)
+    ]
     window.buddy.ready()
     return () => offs.forEach((off) => off())
   }, [])
@@ -42,25 +55,52 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const shown = useMemo(() => (crew ? withDebug(crew, { state: forced, size }) : null), [crew, forced, size])
+
+  const onPlay = (what: Play): void => {
+    const setup = PLAY_SETUP[what]
+    if (setup) setForced(setup)
+    // Toda cena precisa de dois.
+    if (what !== 'shuffle') setSize((n) => Math.max(n ?? crew?.length ?? 1, 2))
+    setPlay({ what, n: Date.now() })
+  }
+
   const card = cardFor(prefs.compact)
+  const shownMeeting = forcedMeeting ?? meeting
 
   return (
     <>
-      <UsageCard usage={usage} locked={prefs.locked} now={now} card={card} compact={prefs.compact} />
-      {prefs.hideBuddy ? null : (
-        <>
-          <Prop anim={beachChair} card={card} />
-          <Prop anim={cooler} card={card} />
-          <Buddy
-            state={forced ?? state}
-            forceMotion={prefs.forceMotion}
-            music={forcedMusic ? PLAYING : music}
-            card={card}
-          />
-        </>
+      <UsageCard
+        usage={usage}
+        locked={prefs.locked}
+        now={now}
+        card={card}
+        compact={prefs.compact}
+        meeting={shownMeeting}
+        forceMotion={prefs.forceMotion}
+      />
+      {prefs.hideBuddy || !shown ? null : (
+        <Crew
+          crew={shown}
+          card={card}
+          forceMotion={prefs.forceMotion}
+          music={forcedMusic ? PLAYING : music}
+          meeting={shownMeeting}
+          play={play}
+        />
       )}
       {debug ? (
-        <DebugPanel forced={forced} onForce={setForced} music={forcedMusic} onMusic={setForcedMusic} />
+        <DebugPanel
+          forced={forced}
+          onForce={setForced}
+          size={size}
+          onSize={setSize}
+          onPlay={onPlay}
+          music={forcedMusic}
+          onMusic={setForcedMusic}
+          meeting={forcedMeeting}
+          onMeeting={setForcedMeeting}
+        />
       ) : null}
     </>
   )

@@ -1,25 +1,40 @@
 import { useEffect, useRef } from 'react'
-import type { BuddyState } from '../../../shared/types'
+import { MAX_BUDDIES, type BuddyState, type MeetingState } from '../../../shared/types'
 import { ANIMATIONS, MOVES, type AnimName } from '../sprites'
+import type { Play } from '../stage'
 import { interactive } from '../interactive'
 
-// Só os estados que já têm arte; os demais entram na etapa 5.
 const STATES = (Object.keys(ANIMATIONS) as AnimName[]).filter(
   (k): k is BuddyState => !(MOVES as readonly string[]).includes(k)
 )
 
-export function DebugPanel({
-  forced,
-  onForce,
-  music,
-  onMusic
-}: Readonly<{
+const PLAYS: [Play, string][] = [
+  ['help', 'ajudar'],
+  ['hold', 'segurar'],
+  ['pat', 'tapinha'],
+  ['toast', 'brinde'],
+  ['highFive', 'toca-aqui'],
+  ['shuffle', 'trocar']
+]
+
+interface DebugPanelProps {
+  /** Estado forçado do primeiro boneco. */
   forced: BuddyState | null
   onForce: (s: BuddyState | null) => void
+  /** Quantidade de bonecos forçada (`null` = a de verdade). */
+  size: number | null
+  onSize: (n: number | null) => void
+  /** Começa uma cena (ou troca de lugar) agora. */
+  onPlay: (what: Play) => void
   /** Força o Spotify tocando (fone e dança). */
   music: boolean
   onMusic: (on: boolean) => void
-}>) {
+  /** Força uma reunião no Teams (`null` = a de verdade). */
+  meeting: MeetingState | null
+  onMeeting: (m: MeetingState | null) => void
+}
+
+export function DebugPanel({ forced, onForce, size, onSize, onPlay, music, onMusic, meeting, onMeeting }: Readonly<DebugPanelProps>) {
   const hovered = useRef(false)
 
   // Fechar o painel debaixo do mouse não dispara pointerleave: libera os cliques aqui.
@@ -34,7 +49,7 @@ export function DebugPanel({
     <div
       className="debug"
       role="toolbar"
-      aria-label="Forçar estado do bonequinho"
+      aria-label="Forçar estado dos bonequinhos"
       onPointerEnter={() => {
         hovered.current = true
         interactive.onPointerEnter()
@@ -55,6 +70,31 @@ export function DebugPanel({
       <button type="button" aria-pressed={music} onClick={() => onMusic(!music)}>
         música
       </button>
+      <button type="button" aria-pressed={!!meeting} onClick={() => onMeeting(meeting ? null : { inMeeting: true, camera: false })}>
+        reunião
+      </button>
+      <button
+        type="button"
+        aria-pressed={!!meeting?.camera}
+        onClick={() => onMeeting({ inMeeting: true, camera: !meeting?.camera })}
+      >
+        câmera
+      </button>
+      <span className="debug__break" />
+      <button type="button" aria-pressed={size === null} onClick={() => onSize(null)}>
+        bonecos auto
+      </button>
+      {Array.from({ length: MAX_BUDDIES }, (_, i) => i + 1).map((n) => (
+        <button key={n} type="button" aria-pressed={size === n} onClick={() => onSize(n)}>
+          {n}
+        </button>
+      ))}
+      <span className="debug__break" />
+      {PLAYS.map(([what, label]) => (
+        <button key={what} type="button" onClick={() => onPlay(what)}>
+          {label}
+        </button>
+      ))}
     </div>
   )
 }

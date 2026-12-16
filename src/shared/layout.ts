@@ -1,5 +1,5 @@
-/** Janela transparente onde o bonequinho anda; o card fica embaixo. */
-export const WIN = { w: 560, h: 250 } as const
+/** Janela transparente onde os bonequinhos andam: o card fica embaixo e as duas cadeiras de praia à direita dele. */
+export const WIN = { w: 600, h: 250 } as const
 
 export interface Rect {
   x: number

@@ -1,4 +1,4 @@
-import type { UsageSnapshot, UsageWindow } from '../../shared/types'
+import type { MeetingState, UsageSnapshot, UsageWindow } from '../../shared/types'
 
 export const FIVE_H = 5 * 3600_000
 export const WEEK = 7 * 86_400_000
@@ -66,4 +66,9 @@ export function usageNotice(usage: UsageSnapshot, now: number): UsageNotice | nu
   if (usage.updatedAt === null) return { kind: 'replace', title: p.title, text: p.text }
   if (usage.status === 'error' && now - usage.updatedAt < STALE_AFTER_MS) return null
   return { kind: 'note', text: `${p.note} · atualizado ${when(new Date(usage.updatedAt), now)}` }
+}
+
+/** Texto da luz "no ar" (tooltip e leitor de tela). Nada da reunião em si: só se está nela e se a câmera está ligada. */
+export function meetingLabel(m: MeetingState): string {
+  return m.camera ? 'Em reunião no Teams · câmera ligada' : 'Em reunião no Teams'
 }

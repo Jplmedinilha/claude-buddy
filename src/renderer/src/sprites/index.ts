@@ -11,11 +11,18 @@ import { delegating } from './delegating'
 import { carrying } from './carrying'
 import { waving } from './waving'
 import { dizzy } from './dizzy'
+import { perched } from './perched'
+import { helping, highFive, holding, patting, toasting } from './scenes'
 
 /** Transições curtas (1–2 frames), tocadas uma vez entre um estado e outro. */
 export const TRANSITIONS = ['standUp'] as const
-/** Animações que não são estados do Claude Code: aparecem só no caminho ou na entrada de um estado. */
-export const MOVES = ['walk', 'grab', ...TRANSITIONS] as const
+/** Cenas a dois (veja `stage.ts`): um ajuda, segura, consola ou comemora com o outro. */
+export const SCENES = ['helping', 'holding', 'patting', 'toasting', 'highFive'] as const
+/**
+ * Animações que não são estados do Claude Code: aparecem no caminho, na entrada de um estado, no descanso na beirada
+ * do card (`perched`) ou nas cenas a dois.
+ */
+export const MOVES = ['walk', 'grab', 'perched', ...SCENES, ...TRANSITIONS] as const
 export type AnimName = BuddyState | (typeof MOVES)[number]
 
 export const ANIMATIONS: Record<AnimName, Animation> = {
@@ -31,7 +38,13 @@ export const ANIMATIONS: Record<AnimName, Animation> = {
   delegating,
   carrying,
   waving,
-  dizzy
+  dizzy,
+  perched,
+  helping,
+  holding,
+  patting,
+  toasting,
+  highFive
 }
 
 export const animationFor = (name: AnimName): Animation => ANIMATIONS[name]

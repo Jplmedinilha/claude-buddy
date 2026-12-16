@@ -100,7 +100,7 @@ Ver `docs/superpowers/specs/2026-12-16-card-tema-claude-design.md`. Mudanças: j
 
 ## Música: decisões (2026-12-16)
 - Design em `docs/superpowers/specs/2026-12-16-musica-spotify-design.md`, plano em `docs/superpowers/plans/2026-12-16-musica-spotify.md`.
-- Leitura pela central de mídia do Windows (WinRT, via PowerShell de vida longa), filtrada pelo Spotify. Sem login nem API web; nunca lê o nome da música. O PowerShell sai sozinho se o app morrer (confere o PID do pai a cada 1 s) e é reiniciado com espera crescente (5 s → 60 s) se cair.
+- Leitura pela central de mídia do Windows (WinRT, via PowerShell de vida longa), filtrada pelo Spotify. Sem login nem API web; nunca lê o nome da música. O PowerShell reage aos eventos da central de mídia, sem consulta periódica, e sai sozinho se o app morrer (evento `Exited` do PID do pai) e é reiniciado com espera crescente (5 s → 60 s) se cair.
 - Camada por cima das animações: fone, balanço (120 bpm, 1 px) e notinhas posicionados pela cabeça, achada pela fita do chapéu (`Animation.head`). Animação nova já ganha fone sem trabalho extra; um teste garante cabeça em todos os quadros.
 - O main decide `{ playing, headphones }` (fone fica 5 s depois da pausa); o renderer anima pôr/tirar (fone descendo/subindo, 250 ms por quadro). Abrir o app com música já tocando não anima o fone.
 - Sem balanço nem notinhas em `waving` e `dizzy`, nem com movimento reduzido sem "Forçar animações".
@@ -112,3 +112,18 @@ Ver `docs/superpowers/specs/2026-12-16-card-tema-claude-design.md`. Mudanças: j
 - O mundo do boneco (chão, cadeira, ponto de trabalho, caminho) recebe o card como parâmetro. Ao trocar de modo, o boneco aparece direto no lugar novo, sem andar até lá.
 - No compacto somem títulos, reset, porcentagem e "Agora: …". O texto completo vai para o tooltip e o `aria-label` de cada barra (`usageDetail`). O aviso de dados antigos vira um ponto laranja com tooltip.
 - "Esconder boneco" tira boneco, cadeira e cooler e desliga a leitura de música, que não teria quem reagir.
+
+## Vários bonecos: decisões (2026-12-16)
+- Design em `docs/superpowers/specs/2026-12-16-varios-bonecos-design.md`, plano em `docs/superpowers/plans/2026-12-16-varios-bonecos.md`.
+- Um boneco por sessão, até 3 (`MAX_BUDDIES`). Com mais sessões, aparecem as que mandaram eventos por último. O slot fixa a cor (três tons de laranja em `TINTS`).
+- Um boneco vai embora no `SessionEnd` ou depois de 30 min sem eventos. Os 3 min sem eventos só o mandam descansar.
+- O main decide quem aparece (`SessionTracker.crew`). O renderer decide onde cada um fica (`stage.ts`, lógica pura com tempo e sorteio injetados).
+- Cenas a dois: ajudar no notebook, segurar a bancada, tapinha no tonto, brinde, toca-aqui. Eles também trocam de lugar de vez em quando. Podem passar um pelo outro andando, mas nunca param um em cima do outro: um teste de sorteio confere isso nos dois cards.
+- O terceiro descansa sentado na beirada do card. O canto esquerdo do card fica livre para a webcam da reunião.
+
+## Reunião: decisões (2026-12-16)
+- Design em `docs/superpowers/specs/2026-12-16-reuniao-teams-design.md`, plano em `docs/superpowers/plans/2026-12-16-reuniao-teams.md`.
+- A leitura usa o registro de privacidade do Windows (`ConsentStore\microphone|webcam\MSTeams_8wekyb3d8bbwe`): `LastUsedTimeStop` = 0 quer dizer "aberto". Ela roda no mesmo PowerShell da música, que acorda a cada 1 s quando a reunião está ligada. Quando o registro diz "em uso", o script confere o processo `ms-teams`.
+- Em reunião = microfone ou câmera abertos. Entrar é na hora, e sair só acontece depois de 5 s. A câmera não tem tolerância.
+- `overlayFor` decide a camada: reunião (headset), música (fone) ou nada. Nunca as duas. Numa troca, o acessório que sai sobe antes de o outro descer.
+- A luz "no ar" é HTML/CSS no card e aparece também no compacto e com o boneco escondido. A webcam é um objeto de cenário no canto reservado (`LEFT_RESERVE`) e cai e quica ao chegar. A haste do headset passa por trás dos objetos que o boneco segura.

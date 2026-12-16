@@ -1,7 +1,7 @@
 import { ART, type Animation, type Frame } from './types'
 
 /** Cada caractere dos desenhos é um índice da paleta; '.' é transparente. */
-const KEYS = '.oOhHkwgGbesuUicC'
+const KEYS = '.oOhHkwgGbesuUicCr'
 const COLORS = [
   'transparent',
   '#D97757', // o  laranja
@@ -19,8 +19,25 @@ const COLORS = [
   '#2C5A8F', // U  cooler, sombra
   '#CFEAF4', // i  gelo / espuma / lente
   '#C69361', // c  papelão
-  '#9C6B3F' //  C  papelão, sombra e fita
+  '#9C6B3F', // C  papelão, sombra e fita
+  '#E0483E' //  r  vermelho: LED da webcam (o mesmo da luz "no ar")
 ]
+
+/**
+ * Cor do corpo (`o` e `O`) de cada boneco, um por slot: todos laranja, um pouco diferentes para dar para
+ * distinguir. Por isso `o`/`O` só servem para o corpo e para o que é "dele" (braços, placa); objetos usam outras cores.
+ */
+export const TINTS = [
+  ['#D97757', '#A9532F'], // o de sempre
+  ['#E5603C', '#A83F22'], // mais avermelhado
+  ['#EB9640', '#AE6526'] //  mais dourado
+] as const
+
+/** Cor do índice `idx` da paleta para o boneco `tint`. */
+export function colorOf(idx: number, tint = 0): string {
+  if (idx === 1 || idx === 2) return TINTS[tint % TINTS.length][idx - 1]
+  return COLORS[idx]
+}
 
 export interface Layer {
   px: readonly string[]
@@ -58,6 +75,8 @@ export function paint(ctx: CanvasRenderingContext2D, { px, x, y }: Layer): void 
 }
 
 const BAND = KEYS.indexOf('H')
+const BODY_IDX = KEYS.indexOf('o')
+const SHADE_IDX = KEYS.indexOf('O')
 
 /**
  * Acha o corpo pela fita do chapéu: 6 pixels `H` seguidos, na linha 2 do BODY, colunas 5–10.
@@ -71,18 +90,34 @@ export function findHead(frame: Frame): { x: number; y: number } | null {
   return null
 }
 
-/** Animação a partir de matrizes. Cada frame vira um canvas 32×32 na primeira vez que é desenhado. */
-export function fromMatrices(opts: { fps: number; originX: number; frames: Frame[] }): Animation {
-  const cache: HTMLCanvasElement[] = []
+/** Primeira e última coluna com algum pixel em qualquer frame, relativas a `originX`. */
+export function boundsOf(frames: Frame[], originX: number): { left: number; right: number } {
+  let min = ART
+  let max = -1
+  for (const frame of frames) {
+    for (const row of frame) {
+      row.forEach((idx, x) => {
+        if (idx === 0) return
+        min = Math.min(min, x)
+        max = Math.max(max, x)
+      })
+    }
+  }
+  return max < 0 ? { left: 0, right: 0 } : { left: min - originX, right: max + 1 - originX }
+}
+
+/** Animação a partir de matrizes. Cada frame vira um canvas 32×32 (um por cor) na primeira vez que é desenhado. */
+export function fromMatrices(opts: { fps: number; originX: number; frames: Frame[]; baseY?: number }): Animation {
+  const cache = new Map<number, HTMLCanvasElement>()
   const heads = opts.frames.map(findHead)
-  const render = (frame: Frame): HTMLCanvasElement => {
+  const render = (frame: Frame, tint: number): HTMLCanvasElement => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = ART
     const ctx = canvas.getContext('2d')!
     frame.forEach((row, y) =>
       row.forEach((idx, x) => {
         if (idx === 0) return
-        ctx.fillStyle = COLORS[idx]
+        ctx.fillStyle = colorOf(idx, tint)
         ctx.fillRect(x, y, 1, 1)
       })
     )
@@ -92,10 +127,18 @@ export function fromMatrices(opts: { fps: number; originX: number; frames: Frame
     fps: opts.fps,
     frameCount: opts.frames.length,
     originX: opts.originX,
-    draw(ctx, i) {
-      cache[i] ??= render(opts.frames[i])
-      ctx.drawImage(cache[i], 0, 0)
+    baseY: opts.baseY,
+    bounds: boundsOf(opts.frames, opts.originX),
+    draw(ctx, i, tint = 0) {
+      const key = tint * opts.frames.length + i
+      let canvas = cache.get(key)
+      if (!canvas) cache.set(key, (canvas = render(opts.frames[i], tint)))
+      ctx.drawImage(canvas, 0, 0)
     },
-    head: (i) => heads[i] ?? null
+    head: (i) => heads[i] ?? null,
+    covers(i, x, y) {
+      const idx = opts.frames[i]?.[y]?.[x] ?? 0
+      return idx !== 0 && idx !== BODY_IDX && idx !== SHADE_IDX
+    }
   }
 }

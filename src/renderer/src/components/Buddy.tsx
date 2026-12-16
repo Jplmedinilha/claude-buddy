@@ -1,29 +1,42 @@
 import { useEffect, useRef } from 'react'
 import type { Rect } from '../../../shared/layout'
-import type { BuddyState, MusicState } from '../../../shared/types'
+import { overlayFor } from '../../../shared/meeting'
+import type { MeetingState, MusicState } from '../../../shared/types'
 import { animationFor, poseAt, type AnimName } from '../sprites'
 import { ART, type Animation } from '../sprites/types'
-import { drawMusic, grooveOffset, NO_GROOVE, noteAt, phonesPose } from '../sprites/music'
-import { floorY, pathTo, pointAt, spotFor, type Segment, type Spot } from '../world'
+import { drawMusic, grooveOffset, NO_GROOVE, noteAt } from '../sprites/music'
+import { drawHeadset, gearFor, gearPose, type Gear } from '../sprites/headset'
+import { goalKey, type Goal } from '../stage'
+import { floorY, pathTo, pointAt, type Segment, type Spot } from '../world'
 
 /** Pixels CSS por pixel de arte (antes de arredondar para a densidade da tela). */
 const SCALE = 3
 
-/**
- * Dimensiona o canvas com escala inteira em pixels de tela, para a pixel art ficar nítida
- * em qualquer DPI. Devolve pixels de tela (`px`) e pixels CSS (`css`) por pixel de arte.
- */
-function pixelCanvas(canvas: HTMLCanvasElement): { px: number; css: number } {
-  const dpr = window.devicePixelRatio || 1
-  const px = Math.max(1, Math.round(SCALE * dpr))
-  const css = px / dpr
+/** Pixels de tela por pixel de arte: escala inteira, para a pixel art ficar nítida em qualquer DPI. */
+const screenPx = (): number => Math.max(1, Math.round(SCALE * (window.devicePixelRatio || 1)))
+
+/** Pixels CSS por pixel de arte, já arredondado (o palco usa para medir as distâncias das cenas). */
+export const artUnit = (): number => screenPx() / (window.devicePixelRatio || 1)
+
+/** Dimensiona o canvas. Devolve pixels de tela (`px`) e pixels CSS (`css`) por pixel de arte. */
+export function pixelCanvas(canvas: HTMLCanvasElement): { px: number; css: number } {
+  const px = screenPx()
+  const css = artUnit()
   canvas.width = canvas.height = ART * px
   canvas.style.width = canvas.style.height = `${ART * css}px`
   return { px, css }
 }
 
-/** Objeto fixo do cenário (cadeira, cooler): fica no lugar do idle mesmo quando o bonequinho sai. */
-export function Prop({ anim, card }: Readonly<{ anim: Animation; card: Rect }>) {
+/** Posição do canvas para a origem da animação ficar em `x` e o chão dela em `y`; espelhado, vira pelo centro. */
+export function placement(anim: Animation, x: number, y: number, css: number, flip: boolean): string {
+  const origin = flip ? ART - anim.originX : anim.originX
+  const left = Math.round(x - origin * css)
+  const top = Math.round(y - (anim.baseY ?? ART) * css)
+  return `translate(${left}px, ${top}px)${flip ? ' scaleX(-1)' : ''}`
+}
+
+/** Objeto fixo do cenário (cadeira, cooler): fica no lugar mesmo quando o bonequinho sai. */
+export function Prop({ anim, spot, card, flip = false }: Readonly<{ anim: Animation; spot: Spot; card: Rect; flip?: boolean }>) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -31,56 +44,62 @@ export function Prop({ anim, card }: Readonly<{ anim: Animation; card: Rect }>) 
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const { px, css } = pixelCanvas(canvas)
-    const spot = spotFor('idle', card)
-    const left = Math.round(spot.x - anim.originX * css)
-    const top = Math.round(floorY(spot.floor, card) - ART * css)
-    canvas.style.transform = `translate(${left}px, ${top}px)`
+    canvas.style.transform = placement(anim, spot.x, floorY(spot.floor, card), css, flip)
     ctx.setTransform(px, 0, 0, px, 0, 0)
     ctx.imageSmoothingEnabled = false
     anim.draw(ctx, 0)
-  }, [anim, card])
+  }, [anim, spot.x, spot.floor, card, flip])
 
   return <canvas ref={canvasRef} className="buddy" aria-hidden="true" />
 }
 
 /** Um trecho do caminho; `anim` troca a animação de andar (ex.: levantar da cadeira, parado). */
-type Step = Segment & { anim?: AnimName }
+type Step = Segment & { anim?: AnimName; flip?: boolean }
 
-const atChair = (s: Spot, card: Rect): boolean => {
-  const chair = spotFor('idle', card)
-  return s.floor === chair.floor && s.x === chair.x
-}
-
-/** Antes de sair da cadeira, um trecho parado para a animação de levantar. */
-function leave(spot: Spot, card: Rect): Step[] {
-  if (!atChair(spot, card)) return []
+/** Antes de sair da cadeira, um trecho parado para a animação de levantar (virado para o lado da cadeira). */
+function leave(spot: Spot, flip: boolean, card: Rect): Step {
   const a = animationFor('standUp')
   const here = { x: spot.x, y: floorY(spot.floor, card) }
-  return [{ from: here, to: here, hop: false, ms: (a.frameCount / a.fps) * 1000, end: spot, anim: 'standUp' }]
+  return { from: here, to: here, hop: false, ms: (a.frameCount / a.fps) * 1000, end: spot, anim: 'standUp', flip }
+}
+
+interface BuddyProps {
+  goal: Goal
+  /** Vem andando daqui até o objetivo na primeira vez (boneco que acabou de chegar). */
+  from: Spot | null
+  /** Cor do boneco (índice em `TINTS`). */
+  tint: number
+  forceMotion: boolean
+  music: MusicState | null
+  /** Em reunião: headset no lugar do fone, sem dança (`overlayFor`). */
+  meeting: MeetingState | null
+  card: Rect
+  /** Chegou no objetivo (`goalKey`): o palco usa para começar a contar o tempo de uma cena. */
+  onArrive: (key: string) => void
 }
 
 /**
- * O bonequinho. Posição e frame mudam a cada quadro, então vivem em variáveis do loop
- * (não em estado do React) e são aplicados direto no canvas.
+ * Um bonequinho. Posição e frame mudam a cada quadro, então vivem em variáveis do loop
+ * (não em estado do React) e são aplicados direto no canvas. Quem decide para onde ele vai é o palco (`stage.ts`).
  */
-export function Buddy({
-  state,
-  forceMotion,
-  music,
-  card
-}: Readonly<{ state: BuddyState; forceMotion: boolean; music: MusicState | null; card: Rect }>) {
+export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onArrive }: Readonly<BuddyProps>) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const stateRef = useRef(state)
+  const goalRef = useRef(goal)
   const forceMotionRef = useRef(forceMotion)
   const musicRef = useRef(music)
+  const meetingRef = useRef(meeting)
   const cardRef = useRef(card)
+  const onArriveRef = useRef(onArrive)
+  const fromRef = useRef(from)
 
   useEffect(() => {
-    stateRef.current = state
+    goalRef.current = goal
     forceMotionRef.current = forceMotion
     musicRef.current = music
+    meetingRef.current = meeting
     cardRef.current = card
-  }, [state, forceMotion, music, card])
+    onArriveRef.current = onArrive
+  }, [goal, forceMotion, music, meeting, card, onArrive])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -90,27 +109,33 @@ export function Buddy({
     const { px, css } = pixelCanvas(canvas)
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    let goal = stateRef.current
+    const still = (): boolean => reduceMotion.matches && !forceMotionRef.current
     let card = cardRef.current
-    let spot: Spot = spotFor(goal, card)
-    let segs: Step[] = []
-    let segStart = 0
-    let animName: AnimName = goal
+    /** O objetivo que ele está seguindo agora (o do palco pode ter mudado no meio de um pulo). */
+    let cur = goalRef.current
+    const start = fromRef.current
+    let spot: Spot = start && !still() ? start : cur.spot
+    let segs: Step[] = start && !still() ? pathTo(start, cur.spot, card) : []
+    let segStart = performance.now()
+    let arrivedKey = ''
+    let animName: AnimName = cur.anim
     let animStart = performance.now()
     let drawnKey = ''
     let transform = ''
     let raf = 0
-    // Fone: o primeiro estado que chega já vale (abriu com música tocando = já de fone, sem animação).
-    let phonesKnown = false
-    let phonesOn = false
-    let phonesChangedAt = -Infinity
+    // Fone ou headset: até o main mandar música e reunião, nada anima (abriu tocando ou em reunião = já na cabeça).
+    let gearKnown = false
+    let gearFrom: Gear | null = null
+    let gearTo: Gear | null = null
+    let gearAt = -Infinity
 
     const tick = (t: number): void => {
-      // Trocou o tamanho do card (modo compacto): reaparece direto no lugar do estado atual.
+      // Trocou o tamanho do card (modo compacto): reaparece direto no lugar novo.
       if (cardRef.current !== card) {
         card = cardRef.current
         segs = []
-        spot = spotFor(goal, card)
+        cur = goalRef.current
+        spot = cur.spot
       }
       let boundary = segs.length === 0
       if (segs.length > 0 && t - segStart >= segs[0].ms) {
@@ -119,59 +144,80 @@ export function Buddy({
         segStart = t
         boundary = true
       }
-      // Só troca de destino entre trechos, nunca no meio de um pulo.
-      if (boundary && stateRef.current !== goal) {
-        goal = stateRef.current
-        const still = reduceMotion.matches && !forceMotionRef.current
-        segs = still ? [] : pathTo(spot, spotFor(goal, card), card)
-        if (segs.length > 0) segs = [...leave(spot, card), ...segs]
-        if (segs.length === 0) spot = spotFor(goal, card)
-        segStart = t
+      const want = goalRef.current
+      if (goalKey(want) !== goalKey(cur)) {
+        // Troca de destino entre trechos ou no meio de uma caminhada; nunca no meio de um pulo nem ao levantar.
+        const seg = segs[0]
+        if (boundary || (!seg.hop && !seg.anim)) {
+          if (!boundary) {
+            const p = pointAt(seg, Math.min(1, (t - segStart) / seg.ms))
+            spot = { x: p.x, floor: seg.end.floor }
+          }
+          const seated = segs.length === 0 && cur.anim === 'idle'
+          const prev = cur
+          cur = want
+          segs = still() ? [] : pathTo(spot, cur.spot, card)
+          if (segs.length > 0 && seated) segs = [leave(spot, prev.flip, card), ...segs]
+          if (segs.length === 0) spot = cur.spot
+          segStart = t
+        }
+      }
+      if (segs.length === 0 && arrivedKey !== goalKey(cur)) {
+        arrivedKey = goalKey(cur)
+        onArriveRef.current(arrivedKey)
       }
 
       const seg = segs[0]
       const pos = seg ? pointAt(seg, Math.min(1, (t - segStart) / seg.ms)) : { x: spot.x, y: floorY(spot.floor, card) }
-      const name: AnimName = seg ? (seg.anim ?? 'walk') : goal
+      const name: AnimName = seg ? (seg.anim ?? 'walk') : cur.anim
+      const flip = seg ? !!seg.flip : cur.flip
       if (name !== animName) {
         animName = name
         animStart = t
       }
-      // O timestamp do rAF pode ser anterior ao performance.now() do início: nunca negativo.
-      const pose = poseAt(name, Math.max(0, t - animStart))
+      // Numa cena a dois, o quadro vem do relógio de todos: os dois batem juntos. O timestamp do rAF pode ser
+      // anterior ao performance.now() do início: nunca negativo.
+      const pose = poseAt(name, !seg && cur.sync ? t : Math.max(0, t - animStart))
       const anim = animationFor(pose.name)
 
-      const next = `translate(${Math.round(pos.x - anim.originX * css)}px, ${Math.round(pos.y - ART * css)}px)`
+      const next = placement(anim, pos.x, pos.y, css, flip)
       if (next !== transform) canvas.style.transform = transform = next
 
       const music = musicRef.current
-      if (music && music.headphones !== phonesOn) {
-        phonesOn = music.headphones
-        phonesChangedAt = phonesKnown ? t : -Infinity
+      const meeting = meetingRef.current
+      const wear = gearFor(overlayFor(music, meeting))
+      if (wear !== gearTo) {
+        gearFrom = gearKnown ? gearTo : null
+        gearAt = gearKnown ? t : -Infinity
+        gearTo = wear
       }
-      if (music) phonesKnown = true
-      const phones = phonesPose(phonesOn, phonesChangedAt, t)
-      const moving = !reduceMotion.matches || forceMotionRef.current
-      const grooving = !!music?.playing && moving && !NO_GROOVE.includes(pose.name)
+      gearKnown = music !== null && meeting !== null
+      const gear = gearPose(gearFrom, gearTo, gearAt, t)
+      // Só dança de fone de música: em reunião (ou trocando o headset pelo fone) fica parado.
+      const grooving = gear.gear === 'phones' && !!music?.playing && !still() && !NO_GROOVE.includes(pose.name)
       const groove = grooving ? grooveOffset(t) : { dx: 0, dy: 0 }
       const note = grooving ? noteAt(t) : null
       const head = anim.head?.(pose.frame) ?? null
 
-      const key = `${pose.name}:${pose.frame}:${phones}:${groove.dx},${groove.dy}:${note?.x},${note?.y}`
+      const key = `${pose.name}:${pose.frame}:${gear.gear}:${gear.pose}:${groove.dx},${groove.dy}:${note?.x},${note?.y}`
       if (key !== drawnKey) {
         drawnKey = key
         ctx.setTransform(1, 0, 0, 1, 0, 0)
         ctx.clearRect(0, 0, canvas.width, canvas.height)
         ctx.setTransform(px, 0, 0, px, groove.dx * px, groove.dy * px)
         ctx.imageSmoothingEnabled = false
-        anim.draw(ctx, pose.frame)
-        if (head) drawMusic(ctx, head, phones, note)
+        anim.draw(ctx, pose.frame, tint)
+        if (head) drawMusic(ctx, head, gear.gear === 'phones' ? gear.pose : 'off', note)
+        if (head && gear.gear === 'headset') {
+          drawHeadset(ctx, head, gear.pose, (x, y) => anim.covers?.(pose.frame, x, y) ?? false)
+        }
       }
       raf = requestAnimationFrame(tick)
     }
 
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [])
+  }, [tint])
 
   return <canvas ref={canvasRef} className="buddy" aria-hidden="true" />
 }

@@ -1,10 +1,11 @@
 import type { CSSProperties, PointerEvent } from 'react'
 import type { Rect } from '../../../shared/layout'
-import type { UsageSnapshot, UsageWindow } from '../../../shared/types'
+import type { MeetingState, UsageSnapshot, UsageWindow } from '../../../shared/types'
 import {
   elapsedFraction,
   FIVE_H,
   isHigh,
+  meetingLabel,
   resetLabel,
   sessionNowLabel,
   usageDetail,
@@ -99,15 +100,24 @@ function startDrag(e: PointerEvent<HTMLDivElement>): void {
 }
 const endDrag = (): void => window.buddy.drag(false)
 
+/** Luz "no ar": bolinha vermelha que pulsa devagar no canto do card. Parada com movimento reduzido, salvo se forçado. */
+function OnAir({ meeting, forceMotion }: Readonly<{ meeting: MeetingState; forceMotion: boolean }>) {
+  const label = meetingLabel(meeting)
+  return <span className={forceMotion ? 'onair onair--force' : 'onair'} role="status" aria-label={label} title={label} />
+}
+
 interface CardProps {
   usage: UsageSnapshot
   locked: boolean
   now: number
   card: Rect
   compact: boolean
+  /** Em reunião no Teams: mostra a luz "no ar" (também no compacto e com o boneco escondido). */
+  meeting: MeetingState | null
+  forceMotion: boolean
 }
 
-export function UsageCard({ usage, locked, now, card, compact }: Readonly<CardProps>) {
+export function UsageCard({ usage, locked, now, card, compact, meeting, forceMotion }: Readonly<CardProps>) {
   const emptyLabel = usage.status === 'loading' ? 'Carregando…' : 'Sem dados'
   const notice = usageNotice(usage, now)
   const session: WindowInfo = { title: 'Sessão atual', data: usage.fiveHour, durationMs: FIVE_H }
@@ -159,6 +169,7 @@ export function UsageCard({ usage, locked, now, card, compact }: Readonly<CardPr
           onLostPointerCapture={endDrag}
         />
       )}
+      {meeting?.inMeeting ? <OnAir meeting={meeting} forceMotion={forceMotion} /> : null}
       {body}
     </section>
   )

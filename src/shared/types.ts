@@ -14,6 +14,7 @@ export type BuddyState = (typeof BUDDY_STATES)[number]
 
 /** Eventos do Claude Code que o hook repassa (veja `hooks/buddy-hook.js`). */
 export const HOOK_EVENTS = [
+  'SessionStart',
   'UserPromptSubmit',
   'PreToolUse',
   'PostToolUse',
@@ -28,6 +29,15 @@ export interface HookEvent {
   hook_event_name: (typeof HOOK_EVENTS)[number]
   session_id: string
   tool_name?: string
+}
+
+/** Quantos bonequinhos cabem na tela. Com mais sessões, aparecem as que mandaram eventos por último. */
+export const MAX_BUDDIES = 3
+
+/** Um bonequinho por sessão do Claude Code. O `slot` (0 a 2) fixa a cor dele enquanto a sessão existir. */
+export interface CrewMember {
+  slot: number
+  state: BuddyState
 }
 
 export interface UsageWindow {
@@ -54,6 +64,18 @@ export interface MusicState {
   headphones: boolean
 }
 
+/** O que o watcher do Windows lê do Teams: microfone e câmera abertos (nada da reunião em si). */
+export interface MeetingReading {
+  mic: boolean
+  cam: boolean
+}
+
+/** Em reunião no Teams (luz "no ar", headset, webcam) e com a câmera ligada (obturador aberto, LED aceso). */
+export interface MeetingState {
+  inMeeting: boolean
+  camera: boolean
+}
+
 /** Preferências da bandeja que o renderer precisa conhecer. */
 export interface WidgetPrefs {
   locked: boolean
@@ -70,8 +92,11 @@ export interface BuddyApi {
   ready(): void
   onPrefs(cb: (prefs: WidgetPrefs) => void): () => void
   onUsage(cb: (usage: UsageSnapshot) => void): () => void
-  onState(cb: (state: BuddyState) => void): () => void
+  /** Os bonequinhos na tela, em ordem de `slot`. Sem sessões, vem um só, parado. */
+  onCrew(cb: (crew: CrewMember[]) => void): () => void
   onMusic(cb: (music: MusicState) => void): () => void
+  /** Reunião no Teams. Tem prioridade sobre a música: os dois nunca aparecem juntos. */
+  onMeeting(cb: (meeting: MeetingState) => void): () => void
   /** O mouse está sobre algo clicável (card, painel): a janela para de deixar cliques passarem. */
   setInteractive(interactive: boolean): void
   /** Começa/termina o arrasto da janela pela alça do card. */

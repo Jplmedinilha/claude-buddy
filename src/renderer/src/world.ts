@@ -1,7 +1,6 @@
 import { WIN, type Rect } from '../../shared/layout'
-import type { BuddyState } from '../../shared/types'
 
-/** Onde o bonequinho pisa: a borda de cima do card ou o chão ao lado dele (base da janela). */
+/** Onde cada bonequinho pisa: a borda de cima do card ou o chão ao lado dele (base da janela). */
 export type Floor = 'card' | 'ground'
 export interface Spot {
   x: number
@@ -24,18 +23,51 @@ const WALK_PX_PER_S = 70
 const HOP_MS = 520
 export const HOP_HEIGHT = 40
 
-/** Beiradas por onde ele sobe e desce do card (lado direito). */
+/** Beiradas por onde eles sobem e descem do card (lado direito, perto das cadeiras). */
 const cardEdge = (card: Rect): number => card.x + card.w - 16
 const groundEdge = (card: Rect): number => card.x + card.w + 14
 
 export const floorY = (floor: Floor, card: Rect): number => (floor === 'card' ? card.y : WIN.h)
 
-export function spotFor(state: BuddyState, card: Rect): Spot {
-  // Idle: cadeira encostada no canto direito do card (pode cobrir o %; quando ele sai, aparece).
-  // Trabalho: em cima do card, perto da beirada, para a ida e a volta serem rápidas.
-  return state === 'idle'
-    ? { x: card.x + card.w + 12, floor: 'ground' }
-    : { x: card.x + card.w - 130, floor: 'card' }
+/** Lugares de descanso: a cadeira de sempre, a segunda (espelhada, do outro lado do cooler) e a beirada do card. */
+export const REST_IDS = ['chair', 'chair2', 'perch'] as const
+export type RestId = (typeof REST_IDS)[number]
+
+export interface Places {
+  rest: Record<RestId, Spot>
+  /** Pontos de trabalho, do preferido (perto das cadeiras) para o último. */
+  work: Spot[]
+  /** Onde dois se encontram para um brinde ou um toca-aqui. */
+  meet: Spot[]
+  /** Fora da janela, à direita: por onde um boneco chega e vai embora. */
+  exit: Spot
+}
+
+/** Canto esquerdo da borda de cima do card: fica livre para a webcam da reunião. */
+export const LEFT_RESERVE = 44
+/** Onde a webcam da reunião fica presa (borda esquerda dela), dentro do canto reservado. */
+export const webcamSpot = (card: Rect): Spot => ({ x: card.x + 6, floor: 'card' })
+/** Distância entre dois pontos de trabalho: a bancada do martelo de um não encosta no corpo do vizinho. */
+const PITCH = 84
+/** A segunda cadeira fica do outro lado do cooler, virada para a primeira. */
+const CHAIR_GAP = 84
+
+export function placesFor(card: Rect): Places {
+  // A cadeira fica encostada no canto direito do card (pode cobrir o %; quando ele sai, aparece).
+  const chair: Spot = { x: card.x + card.w + 12, floor: 'ground' }
+  const chair2: Spot = { x: chair.x + CHAIR_GAP, floor: 'ground' }
+  const onCard: Spot[] = []
+  for (let x = card.x + LEFT_RESERVE + 27; x <= card.x + card.w - 39; x += PITCH) onCard.unshift({ x, floor: 'card' })
+  // No card compacto não cabem três: o que faltar fica no chão, depois das cadeiras.
+  const onGround: Spot[] = []
+  for (let x = chair2.x + PITCH; x <= WIN.w - 63; x += PITCH) onGround.push({ x, floor: 'ground' })
+  const work = [...onCard, ...onGround]
+  return {
+    rest: { chair, chair2, perch: { x: card.x + 72, floor: 'card' } },
+    work,
+    meet: [{ x: chair.x + CHAIR_GAP / 2, floor: 'ground' }, ...onCard],
+    exit: { x: WIN.w + 40, floor: 'ground' }
+  }
 }
 
 function walk(x0: number, x1: number, floor: Floor, card: Rect): Segment[] {

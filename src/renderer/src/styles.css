@@ -144,6 +144,26 @@ html, body, #root {
   background: var(--accent);
 }
 
+/* Em reunião no Teams: luz "no ar" no canto, embaixo da webcam. Pulsa devagar com um halo suave. */
+.onair {
+  position: absolute;
+  top: 5px;
+  left: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 2px 1px rgb(224 72 62 / 0.35);
+  animation: onair 1.5s ease-in-out infinite;
+}
+
+.card--compact .onair { top: 3px; left: 5px; width: 6px; height: 6px; }
+
+@keyframes onair {
+  0%, 100% { box-shadow: 0 0 2px 1px rgb(224 72 62 / 0.35); opacity: 1; }
+  50% { box-shadow: 0 0 6px 3px rgb(224 72 62 / 0.6); opacity: 0.75; }
+}
+
 /* ---------- bonequinho ---------- */
 
 .buddy {
@@ -163,7 +183,7 @@ html, body, #root {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-width: 300px;
+  max-width: 420px;
   padding: 6px;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -181,10 +201,15 @@ html, body, #root {
   cursor: pointer;
 }
 
+/* Quebra de linha entre os grupos: estados, quantidade de bonecos, cenas. */
+.debug__break { flex-basis: 100%; height: 0; }
+
 .debug button:hover { color: var(--text); }
 .debug button[aria-pressed='true'] { color: var(--text); border-color: var(--accent); }
 .debug button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
   .bar__fill { transition: none; }
+  /* "Forçar animações" na bandeja mantém o pulso. */
+  .onair:not(.onair--force) { animation: none; }
 }

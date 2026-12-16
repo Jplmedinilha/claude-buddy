@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Rect } from '../../../shared/layout'
+import type { CrewMember, MeetingState, MusicState } from '../../../shared/types'
+import { beachChair, cooler } from '../sprites/idle'
+import { Stage, type Play } from '../stage'
+import { artUnit, Buddy, Prop } from './Buddy'
+import { Webcam } from './Webcam'
+
+/** Pedido do painel de debug: `n` muda a cada clique, para repetir a mesma cena. */
+export interface PlayRequest {
+  what: Play
+  n: number
+}
+
+/** De quanto em quanto tempo o palco olha o relógio (fim de cena, troca de lugar, cena nova). */
+const TICK_MS = 500
+
+interface CrewProps {
+  crew: CrewMember[]
+  card: Rect
+  forceMotion: boolean
+  music: MusicState | null
+  meeting: MeetingState | null
+  play: PlayRequest | null
+}
+
+/**
+ * Os bonequinhos e o cenário (cadeiras, cooler e a webcam da reunião). O palco decide onde cada um fica; cada `Buddy` só
+ * anda até lá.
+ */
+export function Crew({ crew, card, forceMotion, music, meeting, play }: Readonly<CrewProps>) {
+  const stageRef = useRef<Stage | null>(null)
+  stageRef.current ??= new Stage({ unit: artUnit() })
+  const stage = stageRef.current
+  const [, setVersion] = useState(0)
+  const refresh = useCallback(() => setVersion(stage.version), [stage])
+  // No próprio render (não num efeito): com o card novo, os bonecos já recebem os lugares novos e não andam no ar.
+  stage.setCard(card, performance.now())
+
+  useEffect(() => {
+    stage.setCrew(crew, performance.now())
+    refresh()
+  }, [stage, crew, refresh])
+
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const apply = (): void => {
+      stage.setMotion(!reduce.matches || forceMotion, performance.now())
+      refresh()
+    }
+    apply()
+    reduce.addEventListener('change', apply)
+    return () => reduce.removeEventListener('change', apply)
+  }, [stage, forceMotion, refresh])
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (stage.tick(performance.now())) refresh()
+    }, TICK_MS)
+    return () => clearInterval(id)
+  }, [stage, refresh])
+
+  useEffect(() => {
+    if (!play) return
+    stage.play(play.what, performance.now())
+    refresh()
+  }, [stage, play, refresh])
+
+  const arrive = useCallback(
+    (slot: number, key: string) => {
+      stage.arrived(slot, key, performance.now())
+      refresh()
+    },
+    [stage, refresh]
+  )
+
+  const { rest, exit } = stage.where
+  return (
+    <>
+      <Prop anim={beachChair} spot={rest.chair} card={card} />
+      <Prop anim={cooler} spot={rest.chair} card={card} />
+      {stage.showsChair2 ? <Prop anim={beachChair} spot={rest.chair2} card={card} flip /> : null}
+      <Webcam card={card} meeting={meeting} forceMotion={forceMotion} />
+      {stage.cast().map(({ slot, goal, enter }) => (
+        <Buddy
+          key={slot}
+          goal={goal}
+          from={enter ? exit : null}
+          tint={slot}
+          forceMotion={forceMotion}
+          music={music}
+          meeting={meeting}
+          card={card}
+          onArrive={(key) => arrive(slot, key)}
+        />
+      ))}
+    </>
+  )
+}
