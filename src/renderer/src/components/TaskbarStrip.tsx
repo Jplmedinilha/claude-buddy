@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
+import { strings, type Lang } from '../../../shared/i18n'
 import { PILL_PAD, PILL_W, stripLayout } from '../../../shared/taskbar'
 import type { CrewMember, MeetingState, MusicState, UsageSnapshot } from '../../../shared/types'
 import { FIVE_H, usageDetail, usageNotice, WEEK, withAccount } from '../format'
@@ -92,12 +93,13 @@ interface RowProps {
   now: number
   emptyLabel: string
   account?: string
+  lang: Lang
 }
 
 /** Uma linha da pílula: "5h", a barra e a porcentagem. O resto (e a conta) fica no tooltip. */
-function PillRow({ label, info, now, emptyLabel, account }: Readonly<RowProps>) {
+function PillRow({ label, info, now, emptyLabel, account, lang }: Readonly<RowProps>) {
   const pct = percentOf(info.data)
-  const detail = withAccount(usageDetail(info.title, info.data, now, emptyLabel), account)
+  const detail = withAccount(usageDetail(info.title, info.data, now, emptyLabel, lang), account, lang)
   return (
     <div className="pill__row" title={detail}>
       <span className="pill__label">{label}</span>
@@ -122,6 +124,7 @@ interface StripProps {
   meeting: MeetingState | null
   /** Falta ligar a integração com o Claude Code: um "!" na quina da pílula abre a ativação. */
   setup: boolean
+  lang: Lang
 }
 
 /**
@@ -129,7 +132,8 @@ interface StripProps {
  * em quando um passeia: anda em cima da pílula, senta na beirada dela, troca de lado (veja `strip.ts`).
  */
 export function TaskbarStrip(props: Readonly<StripProps>) {
-  const { usage, now, crew, height, roof, locked, hideBuddy, forceMotion, music, meeting, setup } = props
+  const { usage, now, crew, height, roof, locked, hideBuddy, forceMotion, music, meeting, setup, lang } = props
+  const t = strings(lang)
   const layout = stripLayout(height, window.devicePixelRatio || 1, !hideBuddy, roof)
   const stageRef = useRef<StripStage | null>(null)
   stageRef.current ??= new StripStage()
@@ -154,11 +158,11 @@ export function TaskbarStrip(props: Readonly<StripProps>) {
     return () => clearInterval(id)
   }, [stage])
 
-  const notice = usageNotice(usage, now)
-  const emptyLabel = usage.status === 'loading' ? 'Carregando…' : 'Sem dados'
+  const notice = usageNotice(usage, now, lang)
+  const emptyLabel = usage.status === 'loading' ? t.loading : t.noData
   const { account } = usage
-  const session: WindowInfo = { title: 'Sessão atual', data: usage.fiveHour, durationMs: FIVE_H }
-  const week: WindowInfo = { title: 'Esta semana', data: usage.sevenDay, durationMs: WEEK }
+  const session: WindowInfo = { title: t.session, data: usage.fiveHour, durationMs: FIVE_H }
+  const week: WindowInfo = { title: t.week, data: usage.sevenDay, durationMs: WEEK }
   const pillStyle: CSSProperties = { left: layout.pillX, top: layout.pillTop, width: PILL_W, height: height - 2 * PILL_PAD }
 
   return (
@@ -166,23 +170,23 @@ export function TaskbarStrip(props: Readonly<StripProps>) {
       <section
         className={locked ? 'pill' : 'pill pill--drag'}
         style={pillStyle}
-        aria-label={withAccount('Uso do Claude', account)}
+        aria-label={withAccount(t.usage, account, lang)}
         onPointerDown={locked ? undefined : startDrag}
         onPointerUp={locked ? undefined : endDrag}
         onLostPointerCapture={locked ? undefined : endDrag}
         {...interactive}
       >
-        {meeting?.inMeeting ? <OnAir meeting={meeting} forceMotion={forceMotion} /> : null}
-        {setup ? <SetupWarning badge /> : null}
+        {meeting?.inMeeting ? <OnAir meeting={meeting} forceMotion={forceMotion} lang={lang} /> : null}
+        {setup ? <SetupWarning badge lang={lang} /> : null}
         {notice?.kind === 'replace' ? (
-          <p className="pill__notice" role="status" title={withAccount(notice.text, account)}>
+          <p className="pill__notice" role="status" title={withAccount(notice.text, account, lang)}>
             {notice.title}
           </p>
         ) : (
           <>
             {notice ? <span className="card__dot" role="status" aria-label={notice.text} title={notice.text} /> : null}
-            <PillRow label="5h" info={session} now={now} emptyLabel={emptyLabel} account={account} />
-            <PillRow label="7d" info={week} now={now} emptyLabel={emptyLabel} account={account} />
+            <PillRow label="5h" info={session} now={now} emptyLabel={emptyLabel} account={account} lang={lang} />
+            <PillRow label="7d" info={week} now={now} emptyLabel={emptyLabel} account={account} lang={lang} />
           </>
         )}
       </section>

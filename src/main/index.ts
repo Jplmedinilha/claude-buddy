@@ -13,6 +13,7 @@ import { createPlacement } from './placement'
 import { mockUpdater, startMock } from './mock'
 import { createUpdater, updateMode } from './updater'
 import { checkMessage, INITIAL_UPDATE, updateItems, type UpdateMode } from '../shared/update'
+import { langFor, strings, type Lang } from '../shared/i18n'
 import { startEventServer } from './events'
 import { createUsagePoller, credentialsPath, readToken } from './usage'
 import { findAccounts } from './accounts'
@@ -107,9 +108,11 @@ if (!app.requestSingleInstanceLock()) {
     const settings = loadSettings()
     refreshHookCopy(hookFile())
     win = createWindow(settings)
+    /** O idioma escolhido na bandeja, ou o do Windows enquanto ninguém escolheu. */
+    const lang = (): Lang => settings.lang ?? langFor(app.getPreferredSystemLanguages()[0] ?? app.getLocale())
     const sendPrefs = (): void => {
       const { locked, forceMotion, hideBuddy, compact } = settings
-      send('buddy:prefs', { locked, forceMotion, hideBuddy, compact, taskbar: place.taskbar() })
+      send('buddy:prefs', { locked, forceMotion, hideBuddy, compact, taskbar: place.taskbar(), lang: lang() })
     }
     // A tela mudou com o modo barra de tarefas ligado: a faixa já foi reposicionada; a altura pode ter mudado.
     const place = createPlacement(win, settings, sendPrefs, () => tray?.getBounds() ?? null)
@@ -246,9 +249,17 @@ if (!app.requestSingleInstanceLock()) {
         syncAccounts()
       },
       integrationChanged: () => syncIntegration(),
+      raise: place.raise,
+      lang,
+      setLang: (l) => {
+        settings.lang = l
+        saveSettings(settings)
+        sendPrefs()
+      },
       updates: {
-        items: () =>
+        items: (l) =>
           updateItems({
+            lang: l,
             current: app.getVersion(),
             packaged: !!updates,
             mode,
@@ -261,9 +272,9 @@ if (!app.requestSingleInstanceLock()) {
           updates?.setEnabled(on)
         },
         checkNow: async () => {
-          if (!updates) return { message: 'Só a versão instalada procura versões novas.', error: false }
+          if (!updates) return { message: strings(lang()).devNoUpdates, error: false }
           const outcome = await updates.checkNow()
-          return { ...checkMessage(outcome, app.getVersion(), mode, updates.state()), error: outcome.kind === 'error' }
+          return { ...checkMessage(outcome, app.getVersion(), mode, updates.state(), lang()), error: outcome.kind === 'error' }
         },
         install: () => updates?.install(),
         openRelease: () => updates?.openRelease(),
@@ -291,7 +302,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('buddy:setup', (e) => {
       if (e.sender !== win?.webContents) return
       syncAccounts()
-      void offerIntegration(accounts).then(syncIntegration)
+      void offerIntegration(accounts, strings(lang())).then(syncIntegration)
     })
 
     const events = startEventServer((e) => {

@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isLang, type Lang } from '../shared/i18n'
 
 export interface Settings {
   x?: number
@@ -31,6 +32,8 @@ export interface Settings {
   extraAccounts: string[]
   /** Procura versões novas no GitHub sozinho ("Procurar novas versões"). Desligada, só o "Procurar agora" consulta. */
   checkUpdates: boolean
+  /** Idioma escolhido na bandeja. Ausente = o do Windows (`langFor`). */
+  lang?: Lang
 }
 
 /**
@@ -60,6 +63,7 @@ export function loadSettings(): Settings {
     if (typeof s.account !== 'string') delete s.account
     if (typeof s.taskbarRight !== 'number' || !Number.isFinite(s.taskbarRight)) delete s.taskbarRight
     if (typeof s.checkUpdates !== 'boolean') s.checkUpdates = DEFAULTS.checkUpdates
+    if (!isLang(s.lang)) delete s.lang
     return s
   } catch {
     return { ...DEFAULTS, extraAccounts: [] }

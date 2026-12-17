@@ -3,6 +3,8 @@
  * estado e a resposta do "Procurar versão nova agora". Puro, sem Electron.
  */
 
+import { strings, type Lang } from './i18n'
+
 /** Onde ficam os releases. O updater só fala com o GitHub. */
 export const REPO = { owner: 'Jplmedinilha', repo: 'claude-buddy' } as const
 
@@ -83,16 +85,18 @@ export function updateItems(o: {
   mode: UpdateMode
   enabled: boolean
   state: UpdateState
+  lang?: Lang
 }): UpdateItem[] {
+  const t = strings(o.lang ?? 'pt')
   const items: UpdateItem[] = [{ id: 'current', label: `Claude Buddy ${o.current}` }]
   if (!o.packaged) return items
   const { status, version } = o.state
-  items.push({ id: 'enabled', label: 'Procurar novas versões', checked: o.enabled })
-  if (status === 'checking') items.push({ id: 'check', label: 'Procurando versão nova…', enabled: false })
-  else if (status === 'downloading' && version) items.push({ id: 'check', label: `Baixando a versão ${version}…`, enabled: false })
-  else items.push({ id: 'check', label: 'Procurar versão nova agora', enabled: true })
-  if (status === 'ready' && version && !isManual(o.mode)) items.push({ id: 'install', label: `Reiniciar e instalar a versão ${version}` })
-  if (status === 'available' && version && isManual(o.mode)) items.push({ id: 'download', label: `Baixar a versão ${version}` })
+  items.push({ id: 'enabled', label: t.checkUpdates, checked: o.enabled })
+  if (status === 'checking') items.push({ id: 'check', label: t.checking, enabled: false })
+  else if (status === 'downloading' && version) items.push({ id: 'check', label: t.downloading(version), enabled: false })
+  else items.push({ id: 'check', label: t.checkNow, enabled: true })
+  if (status === 'ready' && version && !isManual(o.mode)) items.push({ id: 'install', label: t.installVersion(version) })
+  if (status === 'available' && version && isManual(o.mode)) items.push({ id: 'download', label: t.downloadVersion(version) })
   return items
 }
 
@@ -100,21 +104,18 @@ export function updateItems(o: {
 export type CheckOutcome = { kind: 'latest' } | { kind: 'found'; version: string } | { kind: 'error'; message: string }
 
 /** A caixa de diálogo do "Procurar versão nova agora". Só essa consulta mostra erro: as automáticas ficam quietas. */
-export function checkMessage(outcome: CheckOutcome, current: string, mode: UpdateMode, state: UpdateState): { message: string; detail?: string } {
-  if (outcome.kind === 'error') return { message: 'Não deu para procurar versão nova.', detail: outcome.message }
-  if (outcome.kind === 'latest') return { message: `Você já está na versão mais nova (${current}).` }
+export function checkMessage(
+  outcome: CheckOutcome,
+  current: string,
+  mode: UpdateMode,
+  state: UpdateState,
+  lang: Lang = 'pt'
+): { message: string; detail?: string } {
+  const t = strings(lang)
+  if (outcome.kind === 'error') return { message: t.checkFailed, detail: outcome.message }
+  if (outcome.kind === 'latest') return { message: t.latest(current) }
   const v = outcome.version
-  if (isManual(mode)) return { message: `A versão ${v} está disponível.`, detail: `Use "Baixar a versão ${v}" no menu da bandeja.` }
-  if (state.status === 'ready' && state.version === v) {
-    return { message: `A versão ${v} já foi baixada.`, detail: `Use "Reiniciar e instalar a versão ${v}" no menu da bandeja, ou feche o app.` }
-  }
-  return {
-    message: `Baixando a versão ${v}…`,
-    detail: `Quando terminar, o menu da bandeja mostra "Reiniciar e instalar a versão ${v}". Se você não clicar, ela instala quando o app fechar.`
-  }
+  if (isManual(mode)) return { message: t.available(v), detail: t.availableDetail(v) }
+  if (state.status === 'ready' && state.version === v) return { message: t.ready(v), detail: t.readyDetail(v) }
+  return { message: t.downloading(v), detail: t.downloadingDetail(v) }
 }
-
-/** O aviso antes de abrir a página do release, numa cópia que não consegue se atualizar sozinha por causa da pasta. */
-export const PROTECTED_NOTICE =
-  'Esta cópia está numa pasta que pede administrador para atualizar. Desinstale-a e instale a versão nova, que fica na sua ' +
-  'pasta de usuário e se atualiza sozinha.'

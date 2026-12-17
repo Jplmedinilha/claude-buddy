@@ -133,3 +133,21 @@ describe('checkMessage', () => {
 it('releaseUrl aponta para a tag do release no GitHub', () => {
   expect(releaseUrl('0.2.0')).toBe('https://github.com/Jplmedinilha/claude-buddy/releases/tag/v0.2.0')
 })
+
+describe('em inglês', () => {
+  const base = { current: '0.1.0', packaged: true, mode: 'auto' as UpdateMode, enabled: true, state: INITIAL_UPDATE, lang: 'en' as const }
+
+  it('os itens da bandeja', () => {
+    expect(ids(base)).toEqual(['current:Claude Buddy 0.1.0', 'enabled:Check for new versions', 'check:Check for a new version now'])
+    const state = run('auto', { type: 'downloaded', version: '0.2.0' })
+    expect(ids({ ...base, state })).toContain('install:Restart and install version 0.2.0')
+  })
+
+  it('a resposta do procurar agora', () => {
+    expect(checkMessage({ kind: 'latest' }, '0.1.0', 'auto', INITIAL_UPDATE, 'en').message).toBe("You're on the latest version (0.1.0).")
+    expect(checkMessage({ kind: 'found', version: '0.2.0' }, '0.1.0', 'portable', INITIAL_UPDATE, 'en')).toEqual({
+      message: 'Version 0.2.0 is available.',
+      detail: 'Use "Download version 0.2.0" in the tray menu.'
+    })
+  })
+})

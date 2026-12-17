@@ -136,3 +136,20 @@ describe('withAccount', () => {
     expect(withAccount('Sessão atual: 40%', undefined)).toBe('Sessão atual: 40%')
   })
 })
+
+describe('em inglês', () => {
+  it('reset, legendas de agora e conta', () => {
+    expect(resetLabel(new Date(at(16, 18, 10)).toISOString(), at(16, 13), 'en')).toBe('Resets at 18:10')
+    expect(resetLabel(new Date(at(21, 15)).toISOString(), at(16, 13), 'en')).toBe('Resets Mon 15:00')
+    expect(sessionNowLabel(130 / 300, 'en')).toBe('Now: 2 h 10 min of 5 h')
+    expect(weekNowLabel(0, 'en')).toBe('Now: day 1 of 7')
+    expect(withAccount('Claude usage', 'work', 'en')).toBe('Claude usage · account work')
+  })
+
+  it('avisos e reunião', () => {
+    const now = at(16, 14, 40)
+    const snap: UsageSnapshot = { status: 'auth', updatedAt: null, fiveHour: null, sevenDay: null }
+    expect(usageNotice(snap, now, 'en')).toEqual({ kind: 'replace', title: 'Login expired', text: 'Open Claude Code to renew the login.' })
+    expect(meetingLabel({ inMeeting: true, camera: true }, 'en')).toBe('In a Teams meeting · camera on')
+  })
+})
