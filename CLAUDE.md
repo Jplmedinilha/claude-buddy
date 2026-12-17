@@ -1,6 +1,6 @@
 # Claude Buddy
 
-Widget flutuante para Windows (Electron + React + TypeScript). Mostra o uso do plano do Claude (sessão de 5 h e semana) e tem bonequinhos em pixel art, um por sessão (até 3), que reagem aos hooks do Claude Code. O [README.md](README.md) é o manual do usuário. Este arquivo cobre o que importa para mexer no código.
+Widget flutuante para Windows (Electron + React + TypeScript). Mostra o uso do plano do Claude (sessão de 5 h e semana) e tem bonequinhos em pixel art, um por sessão (até 3), que reagem aos hooks do Claude Code. O [README.md](README.md) é o manual curto do usuário (inglês primeiro, depois português). Este arquivo cobre o que importa para mexer no código.
 
 ## Comandos
 
@@ -115,15 +115,22 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   2. O sprite em `sprites/<estado>.ts`, registrado em `ANIMATIONS` (`sprites/index.ts`).
   3. O mapeamento em `TOOL_STATES` (`shared/sessions.ts`), se vier de uma ferramenta.
   4. O ciclo do `CYCLE` em `main/mock.ts`.
-  5. A tabela do README.
 - **Novo evento de hook:** mude `HOOK_EVENTS` em `shared/types.ts` **e** `EVENTS` em `scripts/hooks.mjs`. As duas listas precisam ser iguais. Depois trate o evento em `SessionTracker.next`.
 - **Nova preferência da bandeja** (o valor de quem nunca mexeu vai em `DEFAULTS`; cada mudança grava o objeto inteiro, então mudar um padrão não muda quem já tem o arquivo):
   1. `Settings` e `DEFAULTS` em `main/settings.ts`.
   2. `WidgetPrefs` em `shared/types.ts`, se o renderer precisar dela.
   3. A desestruturação em `sendPrefs` (`main/index.ts`).
-  4. O item em `main/tray.ts`.
-  5. A tabela "Bandeja" do README.
+  4. O item em `main/tray.ts`, com o texto nos dois idiomas em `shared/i18n.ts`.
+  5. A lista "Use" / "Usar" do README, se for uma opção que o usuário procura.
 - **Mudar a API de `scripts/hooks.mjs`:** atualize `scripts/hooks.d.mts`, que dá os tipos para o main.
+
+## Idiomas
+
+- Português (`pt`) e inglês (`en`). Todo texto que o usuário vê (bandeja, caixas de diálogo, card, faixa, tooltips) sai de `strings(lang)` em `shared/i18n.ts`. O tipo `Strings` vem do dicionário `pt`, então o `en` não compila faltando chave, e `i18n.test.ts` confere que nenhum texto ficou vazio.
+- O main decide o idioma: `settings.lang`, ou o do Windows (`langFor`) enquanto ninguém escolheu no menu "Idioma / Language". Ele vai ao renderer em `WidgetPrefs.lang`.
+- As funções puras que geram texto (`format.ts`, `updateItems`, `checkMessage`) recebem `lang` no fim, com `'pt'` de padrão.
+- As bandeirinhas do menu são desenhadas em `main/flags.ts` (o menu nativo não mostra emoji de bandeira).
+- O painel de debug e os logs não são traduzidos.
 
 ## Sprites
 
@@ -186,4 +193,4 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Teste novo vai ao lado do arquivo (`x.test.ts`).
 - **`src/shared`** compila nos dois tsconfigs. Nada de DOM nem de `node:*` ali.
 - **Logs:** só `console.warn/error` com prefixo (`[buddy]`, `[settings]`…). Nunca logue token, corpo de evento nem nome de música.
-- **README:** atualize quando mudar o comportamento visível (bandeja, estados, avisos). Ele é o manual do usuário.
+- **README:** curto e direto, em inglês e em português. Atualize as duas partes quando mudar algo que o usuário vê na bandeja, na instalação ou nas atualizações.

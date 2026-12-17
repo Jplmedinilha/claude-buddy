@@ -11,6 +11,11 @@ const MARGIN = 16
  * segundo (só no modo barra de tarefas): pôr a janela dentro da barra (`SetParent`) seria frágil com o Explorer.
  */
 const ON_TOP_MS = 500
+/**
+ * A faixa só some depois de a tela cheia durar isso. O Windows pode dar um "sim" passageiro (ao abrir o menu da bandeja,
+ * por exemplo), e cada um fazia a faixa sumir e voltar: uma piscada. Ao sair da tela cheia, ela volta na hora.
+ */
+export const FULLSCREEN_HIDE_MS = 1_500
 
 const toRect = (r: Electron.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height })
 const toBounds = (r: Rect): Electron.Rectangle => ({ x: r.x, y: r.y, width: r.w, height: r.h })
@@ -47,7 +52,12 @@ export interface Placement {
   dragTo(x: number, y: number): void
   /** Fim do arrasto: salva a posição do modo atual. */
   drop(): void
-  /** Um app entrou ou saiu da tela cheia. A barra de tarefas some, e a faixa some junto. */
+  /** No modo barra de tarefas, põe a faixa de volta por cima da barra agora (sem esperar o próximo meio segundo). */
+  raise(): void
+  /**
+   * Um app entrou ou saiu da tela cheia. A barra de tarefas some, e a faixa some junto, depois de `FULLSCREEN_HIDE_MS`;
+   * ao sair, volta na hora.
+   */
   setFullscreen(on: boolean): void
 }
 
@@ -64,6 +74,7 @@ export function createPlacement(
   let timer: ReturnType<typeof setInterval> | undefined
   let fullscreen = false
   let hidden = false
+  let fullscreenTimer: ReturnType<typeof setTimeout> | undefined
 
   const syncVisible = (): void => {
     const hide = settings.taskbar && fullscreen
@@ -105,6 +116,7 @@ export function createPlacement(
   screen.on('display-removed', onDisplay)
   win.once('closed', () => {
     keepOnTop(false)
+    clearTimeout(fullscreenTimer)
     screen.off('display-metrics-changed', onDisplay)
     screen.off('display-added', onDisplay)
     screen.off('display-removed', onDisplay)
@@ -132,7 +144,18 @@ export function createPlacement(
       }
       saveSettings(settings)
     },
+    raise: () => {
+      if (settings.taskbar && !win.isDestroyed() && win.isVisible()) win.moveTop()
+    },
     setFullscreen: (on) => {
+      clearTimeout(fullscreenTimer)
+      if (on && !fullscreen) {
+        fullscreenTimer = setTimeout(() => {
+          fullscreen = true
+          syncVisible()
+        }, FULLSCREEN_HIDE_MS)
+        return
+      }
       fullscreen = on
       syncVisible()
     }

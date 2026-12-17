@@ -1,3 +1,5 @@
+import type { Lang } from './i18n'
+
 export const BUDDY_STATES = [
   'idle',
   'thinking',
@@ -83,6 +85,7 @@ export interface MeetingState {
   camera: boolean
 }
 
+
 /** Preferências da bandeja que o renderer precisa conhecer. */
 export interface WidgetPrefs {
   locked: boolean
@@ -96,6 +99,8 @@ export interface WidgetPrefs {
    * espaço em cima dela para os bonecos subirem na pílula (veja `stripLayout`). `null` = card normal.
    */
   taskbar: { height: number; roof: boolean } | null
+  /** Idioma dos textos (escolhido na bandeja, ou o do Windows). */
+  lang: Lang
 }
 
 /** API exposta pelo preload em `window.buddy`. */

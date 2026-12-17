@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { LOCALE } from '../../shared/i18n'
 import { cardFor } from '../../shared/layout'
 import type { BuddyState, CrewMember, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../../shared/types'
 import { Crew, type PlayRequest } from './components/Crew'
@@ -9,7 +10,7 @@ import { PLAY_SETUP, withDebug } from './debug'
 import type { Play } from './stage'
 
 const LOADING: UsageSnapshot = { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null }
-const DEFAULT_PREFS: WidgetPrefs = { locked: false, forceMotion: false, hideBuddy: false, compact: false, taskbar: null }
+const DEFAULT_PREFS: WidgetPrefs = { locked: false, forceMotion: false, hideBuddy: false, compact: false, taskbar: null, lang: 'pt' }
 const PLAYING: MusicState = { playing: true, headphones: true }
 
 export function App() {
@@ -43,6 +44,11 @@ export function App() {
     window.buddy.ready()
     return () => offs.forEach((off) => off())
   }, [])
+
+  // O leitor de tela e a hifenização seguem o idioma escolhido na bandeja.
+  useEffect(() => {
+    document.documentElement.lang = LOCALE[prefs.lang]
+  }, [prefs.lang])
 
   // "Reseta às…" e a marquinha de "agora" andam sozinhos.
   useEffect(() => {
@@ -89,6 +95,7 @@ export function App() {
         music={forcedMusic ? PLAYING : music}
         meeting={shownMeeting}
         setup={setup}
+        lang={prefs.lang}
       />
     )
   }
@@ -104,6 +111,7 @@ export function App() {
         meeting={shownMeeting}
         forceMotion={prefs.forceMotion}
         setup={setup}
+        lang={prefs.lang}
       />
       {prefs.hideBuddy || !shown ? null : (
         <Crew
