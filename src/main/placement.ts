@@ -1,8 +1,20 @@
 // Onde a janela fica nos dois modos: o widget solto (posição livre, salva em x/y) e a faixa presa em cima da barra de
-// tarefas (só desliza para os lados, salva em taskbarRight). As contas ficam em `shared/taskbar.ts`.
+// tarefas do monitor escolhido (só desliza para os lados, salva em taskbarRight). As contas ficam em `shared/taskbar.ts`.
 import { screen, type BrowserWindow } from 'electron'
 import { winFor, type Rect } from '../shared/layout'
-import { dragStrip, findTaskbar, stripBounds, stripLayout, stripSize, trayEdge, type StripSize, type TaskbarRect } from '../shared/taskbar'
+import {
+  chooseDisplay,
+  displayChoices,
+  dragStrip,
+  findTaskbar,
+  stripBounds,
+  stripLayout,
+  stripSize,
+  trayEdge,
+  type DisplayChoice,
+  type StripSize,
+  type TaskbarRect
+} from '../shared/taskbar'
 import { saveSettings, type Settings } from './settings'
 
 const MARGIN = 16
@@ -36,19 +48,43 @@ export function normalBounds(s: Settings): Electron.Rectangle {
   }
 }
 
-/** A barra de tarefas do monitor principal e o tamanho da faixa nela (com a barra em cima, a faixa não sobe). */
-function strip(settings: Settings): { taskbar: TaskbarRect; size: StripSize } {
-  const display = screen.getPrimaryDisplay()
+/** Os monitores ligados, para a tela de configurações escolher o da faixa. */
+export const displayList = (): DisplayChoice[] =>
+  displayChoices(
+    screen.getAllDisplays().map((d) => ({ id: d.id, label: d.label, bounds: toRect(d.bounds), scaleFactor: d.scaleFactor })),
+    screen.getPrimaryDisplay().id
+  )
+
+/** O monitor da faixa: o escolhido nas configurações, se está ligado; senão o principal. */
+export const stripDisplay = (settings: Settings): Electron.Display =>
+  chooseDisplay(screen.getAllDisplays(), settings.taskbarDisplay, screen.getPrimaryDisplay())
+
+/** A barra de tarefas do monitor da faixa e o tamanho da faixa nela (com a barra em cima, a faixa não sobe). */
+function strip(settings: Settings): { taskbar: TaskbarRect; size: StripSize; scale: number } {
+  const display = stripDisplay(settings)
   const taskbar = findTaskbar(toRect(display.bounds), toRect(display.workArea))
   const layout = stripLayout(taskbar.h, display.scaleFactor, !settings.hideBuddy, !taskbar.top, settings.maxBuddies)
-  return { taskbar, size: stripSize(layout) }
+  return { taskbar, size: stripSize(layout), scale: display.scaleFactor }
+}
+
+/**
+ * Indo para um monitor de outra escala, o Windows pode recalcular o tamanho da janela com a escala do monitor antigo
+ * depois do `setBounds`. A segunda chamada, já no monitor novo, acerta.
+ */
+function setBoundsExact(win: BrowserWindow, bounds: Electron.Rectangle): void {
+  win.setBounds(bounds)
+  const got = win.getBounds()
+  if (got.x !== bounds.x || got.y !== bounds.y || got.width !== bounds.width || got.height !== bounds.height) win.setBounds(bounds)
 }
 
 export interface Placement {
   /** Põe a janela no lugar e no tamanho do modo atual. */
   apply(): void
-  /** Altura da barra de tarefas e se há espaço acima dela, no modo barra de tarefas; `null` no widget solto. */
-  taskbar(): { height: number; roof: boolean } | null
+  /**
+   * Altura da barra de tarefas, se há espaço acima dela e a escala do monitor, no modo barra de tarefas; `null` no widget
+   * solto.
+   */
+  taskbar(): { height: number; roof: boolean; scale: number } | null
   /** Arrastando: a janela vai para (x, y). No modo barra de tarefas, só na horizontal e sem sair da barra. */
   dragTo(x: number, y: number): void
   /** Fim do arrasto: salva a posição do modo atual. */
@@ -99,9 +135,9 @@ export function createPlacement(
     if (settings.taskbar) {
       const { taskbar, size } = strip(settings)
       const icon = trayIcon()
-      win.setBounds(toBounds(stripBounds(taskbar, size, settings.taskbarRight, trayEdge(taskbar, icon && toRect(icon)))))
+      setBoundsExact(win, toBounds(stripBounds(taskbar, size, settings.taskbarRight, trayEdge(taskbar, icon && toRect(icon)))))
     } else {
-      win.setBounds(normalBounds(settings))
+      setBoundsExact(win, normalBounds(settings))
     }
     keepOnTop(settings.taskbar)
     syncVisible()
@@ -127,8 +163,8 @@ export function createPlacement(
     apply,
     taskbar: () => {
       if (!settings.taskbar) return null
-      const { taskbar } = strip(settings)
-      return { height: taskbar.h, roof: !taskbar.top }
+      const { taskbar, scale } = strip(settings)
+      return { height: taskbar.h, roof: !taskbar.top, scale }
     },
     dragTo: (x, y) => {
       if (!settings.taskbar) return win.setPosition(x, y)

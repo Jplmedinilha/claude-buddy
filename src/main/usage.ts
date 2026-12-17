@@ -47,8 +47,14 @@ export type FetchResult =
   | { kind: 'limited'; retryAfterMs?: number }
   | { kind: 'error'; retryAfterMs?: number }
 
+/**
+ * O fetch usado na consulta. O app passa o `net.fetch` do Electron (a rede do Chromium, com os certificados e o proxy do
+ * Windows); o `fetch` do Node, padrão nos testes, falha em rede corporativa que inspeciona o TLS.
+ */
+export type FetchImpl = (url: string, init: RequestInit) => Promise<Response>
+
 /** GET no endpoint de uso. Nunca lança e nunca registra nada (o token está nos cabeçalhos). */
-export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch): Promise<FetchResult> {
+export async function fetchUsage(token: string, fetchImpl: FetchImpl = fetch): Promise<FetchResult> {
   try {
     const res = await fetchImpl(USAGE_URL, {
       headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },

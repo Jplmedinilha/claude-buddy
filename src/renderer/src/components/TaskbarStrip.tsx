@@ -223,6 +223,8 @@ interface StripProps {
   height: number
   /** A barra está embaixo da tela: os bonecos podem subir na pílula. */
   roof: boolean
+  /** A escala do monitor da faixa (pixels de tela por DIP), a mesma que o main usou para o tamanho da janela. */
+  scale: number
   locked: boolean
   hideBuddy: boolean
   forceMotion: boolean
@@ -246,10 +248,10 @@ interface StripProps {
  * em quando um passeia: anda em cima da pílula, senta na beirada dela, troca de lado (veja `strip.ts`).
  */
 export function TaskbarStrip(props: Readonly<StripProps>) {
-  const { usage, now, crew, height, roof, locked, hideBuddy, forceMotion, music, meeting, setup, lang, maxBuddies } = props
+  const { usage, now, crew, height, roof, scale, locked, hideBuddy, forceMotion, music, meeting, setup, lang, maxBuddies } = props
   const { vibe, party, napNow, stretchNow, workday } = props
   const t = strings(lang)
-  const layout = stripLayout(height, window.devicePixelRatio || 1, !hideBuddy, roof, maxBuddies)
+  const layout = stripLayout(height, scale, !hideBuddy, roof, maxBuddies)
   const stageRef = useRef<StripStage | null>(null)
   stageRef.current ??= new StripStage()
   const stage = stageRef.current

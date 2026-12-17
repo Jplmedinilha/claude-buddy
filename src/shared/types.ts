@@ -101,9 +101,11 @@ export interface WidgetPrefs {
   compact: boolean
   /**
    * Modo barra de tarefas: a faixa fica em cima da barra, que tem essa altura (DIP). `roof` = a barra está embaixo e sobra
-   * espaço em cima dela para os bonecos subirem na pílula (veja `stripLayout`). `null` = card normal.
+   * espaço em cima dela para os bonecos subirem na pílula (veja `stripLayout`). `scale` = a escala do monitor da faixa,
+   * a mesma que o main usou para o tamanho da janela (o `devicePixelRatio` chega atrasado ao trocar de monitor).
+   * `null` = card normal.
    */
-  taskbar: { height: number; roof: boolean } | null
+  taskbar: { height: number; roof: boolean; scale: number } | null
   /** Idioma dos textos (escolhido na bandeja, ou o do Windows). */
   lang: Lang
   /** O tema já resolvido (`system` vira o do Windows). */

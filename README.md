@@ -21,7 +21,7 @@ You need Windows 10 or 11, Claude Code signed in, and [Node.js](https://nodejs.o
 Right-click the Claude Buddy icon in the tray for the quick toggles (lock, click-through, compact, taskbar mode, hide buddy) and **Language**. Everything else is in **Settings…** (or double-click the icon):
 
 - **General**: language, theme (System, Dark or Light), start with Windows.
-- **Widget**: mode (Normal, Compact or Taskbar), click-through, lock, opacity, usage alert (bars turn red above 70, 80 or 90%) and an optional Windows notification when usage passes it.
+- **Widget**: mode (Normal, Compact or Taskbar; with more than one monitor, pick which taskbar the strip sits on), click-through, lock, opacity, usage alert (bars turn red above 70, 80 or 90%) and an optional Windows notification when usage passes it.
 - **Buddies**: show them, maximum buddies (1 to 6, one per Claude Code session; more than 3 uses more resources), force animations, react to music (Spotify) and meetings (Teams), and their little life: video game before beer time, Friday party hat, sweat near the usage limit, party when the 5-hour session resets, nap after 10 idle minutes, stretch after an hour of work, react to clicks (needs click-through off).
 - **Workday** (off by default): your hours, days and lunch. A green bar shows how long until you go home, with fireworks and cheering at lunch and at the end of the day (not in taskbar mode, during Teams meetings or with reduced motion). Optional overtime counter in orange; it restarts from the first activity if you reopen the app.
 - **Claude Code**: which account to follow, add an account folder, turn the integration on or off.
@@ -63,7 +63,7 @@ Precisa de Windows 10 ou 11, do Claude Code com login feito e do [Node.js](https
 Clique com o botão direito no ícone do Claude Buddy na bandeja para os atalhos rápidos (travar, click-through, compacto, barra de tarefas, esconder boneco) e o **Idioma**. O resto fica em **Configurações…** (ou clique duplo no ícone):
 
 - **Geral**: idioma, tema (Sistema, Escuro ou Claro), iniciar com o Windows.
-- **Widget**: modo (Normal, Compacto ou Barra de tarefas), click-through, travar, opacidade, alerta de uso (barras vermelhas acima de 70, 80 ou 90%) e uma notificação do Windows opcional quando o uso passa dele.
+- **Widget**: modo (Normal, Compacto ou Barra de tarefas; com mais de um monitor, escolha em qual barra de tarefas a faixa fica), click-through, travar, opacidade, alerta de uso (barras vermelhas acima de 70, 80 ou 90%) e uma notificação do Windows opcional quando o uso passa dele.
 - **Bonecos**: mostrar, máximo de bonecos (1 a 6, um por sessão do Claude Code; mais de 3 usa mais recursos), forçar animações, reagir à música (Spotify) e a reuniões (Teams), e a vidinha deles: videogame antes da hora da cerveja, chapéu de festa na sexta, suor perto do limite de uso, festa quando a sessão de 5 h reseta, cochilo depois de 10 min parado, alongamento depois de 1 h de trabalho, reação ao clique (precisa do click-through desligado).
 - **Expediente** (vem desligado): seu horário, dias e almoço. Uma barra verde mostra quanto falta para ir embora, com fogos e comemoração no almoço e na saída (não no modo barra de tarefas, em reunião no Teams nem com movimento reduzido). Contador de hora extra opcional, em laranja; ele recomeça da primeira atividade se você reabrir o app.
 - **Claude Code**: qual conta acompanhar, adicionar pasta de conta, ligar ou desligar a integração.
