@@ -1,4 +1,5 @@
 import type { Lang } from './i18n'
+import type { ResolvedTheme, SettingChange, SettingsAction, SettingsView } from './prefs'
 
 export const BUDDY_STATES = [
   'idle',
@@ -35,10 +36,10 @@ export interface HookEvent {
   config_dir?: string
 }
 
-/** Quantos bonequinhos cabem na tela. Com mais sessões, aparecem as que mandaram eventos por último. */
-export const MAX_BUDDIES = 3
-
-/** Um bonequinho por sessão do Claude Code. O `slot` (0 a 2) fixa a cor dele enquanto a sessão existir. */
+/**
+ * Um bonequinho por sessão do Claude Code, até o máximo escolhido nas configurações (`maxBuddies`). O `slot` (0 até o
+ * máximo − 1) fixa a cor dele enquanto a sessão existir.
+ */
 export interface CrewMember {
   slot: number
   state: BuddyState
@@ -101,6 +102,12 @@ export interface WidgetPrefs {
   taskbar: { height: number; roof: boolean } | null
   /** Idioma dos textos (escolhido na bandeja, ou o do Windows). */
   lang: Lang
+  /** O tema já resolvido (`system` vira o do Windows). */
+  theme: ResolvedTheme
+  /** Acima de quanto (%) as barras ficam vermelhas. */
+  alertAt: number
+  /** Quantos bonecos podem aparecer: o palco abre lugares para eles. */
+  maxBuddies: number
 }
 
 /** API exposta pelo preload em `window.buddy`. */
@@ -124,4 +131,16 @@ export interface BuddyApi {
   setAlwaysInteractive(interactive: boolean): void
   /** Começa/termina o arrasto da janela pela alça do card. */
   drag(active: boolean): void
+
+  // Tela de configurações (o main só aceita estes pedidos vindos dela).
+  /** O estado de tudo que a tela mostra; chega de novo a cada mudança. */
+  onSettings(cb: (view: SettingsView) => void): () => void
+  /** A tela assinou o canal: o main manda o estado atual. */
+  settingsReady(): void
+  /** Muda uma preferência (o main confere a chave e o valor). */
+  set(change: SettingChange): void
+  /** Adicionar pasta de conta, instalar ou baixar a versão nova. */
+  settingsAction(action: SettingsAction): void
+  /** "Procurar agora": o texto do resultado, para mostrar na própria tela. */
+  checkUpdates(): Promise<{ message: string; detail?: string; error: boolean } | null>
 }

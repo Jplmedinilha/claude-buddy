@@ -39,7 +39,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 |---|---|
 | `src/main` | Janela, bandeja, servidor de eventos, polling de uso, leitura do Spotify e do Teams, integração com os hooks |
 | `src/preload` | `contextBridge` que expõe `window.buddy` (tipo `BuddyApi`) |
-| `src/renderer/src` | Card de uso, bonequinhos (canvas), palco (`stage.ts`), mundo onde eles andam (`world.ts`), webcam da reunião, painel de debug |
+| `src/renderer/src` | Card de uso, bonequinhos (canvas), palco (`stage.ts`), mundo onde eles andam (`world.ts`), webcam da reunião, painel de debug. `settings/` é a tela de configurações |
 | `src/shared` | Tipos e lógica pura usados pelo main, pelo renderer e pelos testes |
 | `hooks/buddy-hook.js` | O hook que o Claude Code executa |
 | `scripts/hooks.mjs` | Merge idempotente no `settings.json` de uma conta (`install` ou `uninstall`, com a pasta opcional). Usado pelo npm **e** pelo main |
@@ -48,13 +48,14 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 ### IPC
 
 - Canais `buddy:*`. Do main para o renderer: `prefs` (inclusive a altura da barra e o `roof` no modo barra de tarefas), `usage`, `crew`, `music`, `meeting` e `integration` (falta ligar o hook em alguma conta). Do renderer para o main: `ready`, `interactive`, `interactive-always`, `drag` e `setup` (abre a janela de ativação da integração).
+- Da tela de configurações: `settings-ready`, `set` (uma `SettingChange`), `settings-action` e `check-updates` (`invoke`, devolve o texto do resultado). Do main para ela: `settings` (um `SettingsView` inteiro a cada mudança).
 - O renderer assina os canais e chama `ready()`. Só então o main reenvia o estado atual.
-- Todo `ipcMain.on` confere `e.sender === win.webContents` e valida o tipo do valor recebido.
+- Todo `ipcMain.on` confere quem mandou (`e.sender === win.webContents` no widget, `fromSettings(e)` na tela) e valida o valor recebido. A tela passa tudo por `parseSetting` (`shared/prefs.ts`).
 - Para criar um canal: mude `BuddyApi` em `src/shared/types.ts`, depois o preload (`subscribe<T>`), depois o main (`send`).
 
 ### Janela e mouse
 
-- A janela é transparente e fica sempre por cima. No modo normal, tem tamanho fixo (`WIN` = 600×250 em `src/shared/layout.ts`). No modo barra de tarefas, é a faixa (veja abaixo).
+- A janela é transparente e fica sempre por cima. No modo normal, tem 600×250 (`WIN` em `src/shared/layout.ts`) e cresce para a direita com mais de 3 bonecos (`winFor(maxBuddies)`). No modo barra de tarefas, é a faixa (veja abaixo).
 - `main/placement.ts` põe a janela no lugar de cada modo e faz o arrasto (`dragTo`/`drop`, chamados por `mouse.ts`).
 - O retângulo do card vem de `cardFor(compact)`.
 - Os cliques atravessam a janela, exceto sobre elementos com `{...interactive}` (`src/renderer/src/interactive.ts`). No modo click-through, nem eles.
@@ -67,7 +68,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - As contas ficam em `shared/taskbar.ts` (puro, testado):
   - a barra é a faixa da tela fora da `workArea` (`findTaskbar`);
   - a escala da pixel art é inteira em pixels de tela (`stripLayout`);
-  - há 3 lugares de cada lado da pílula; com a barra embaixo, a janela sobe `lift` DIP acima dela, para os bonecos andarem em cima da pílula (`ROOF_ART`). Com a barra no alto da tela (`top`), não sobe;
+  - há `perSide` lugares de cada lado da pílula, o máximo de bonecos; com a barra embaixo, a janela sobe `lift` DIP acima dela, para os bonecos andarem em cima da pílula (`ROOF_ART`). Com a barra no alto da tela (`top`), não sobe;
   - a posição salva é a borda direita da pílula (`taskbarRight`), para ela ficar parada quando os bonecos somem;
   - sem posição salva, a faixa fica colada ao ícone do app na bandeja (`tray.getBounds()`, que dá a setinha dos escondidos).
 - O renderer recebe `WidgetPrefs.taskbar = { height, roof }` e desenha `TaskbarStrip` no lugar do card e do palco.
@@ -78,9 +79,10 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 ### Vários bonecos
 
-- O main decide **quem** aparece: `SessionTracker.crew()` devolve um `CrewMember` (`slot` + estado) por sessão, até `MAX_BUDDIES`. O slot fixa a cor (`TINTS`) enquanto a sessão existir.
+- O main decide **quem** aparece: `SessionTracker.crew()` devolve um `CrewMember` (`slot` + estado) por sessão, até o máximo das configurações (`setMax`, de 1 a `BUDDY_LIMIT` = 6, padrão 3). O slot fixa a cor (`TINTS`, uma por slot) enquanto a sessão existir.
+- **Mais de 3 bonecos:** cada um a mais ganha uma cadeira (`chair3` a `chair5`, com outro cooler entre a 3 e a 4) e um ponto de trabalho no chão, à direita do card (`placesFor(card, maxBuddies)`). As cadeiras extras aparecem pela contagem e sempre que alguém senta nelas (`Stage.chairs()`).
 - O renderer decide **onde** cada um fica: `stage.ts` é lógica pura (tempo e sorteio injetados). Ele dá a cada boneco um ponto de trabalho ou um lugar de descanso e escolhe as cenas a dois (ajudar, segurar, tapinha, brinde, toca-aqui) e as trocas de lugar. Cenas precisam de dois. Trocar de lugar, não: sozinho, ele alterna entre a cadeira e a beirada do card. Cada `Buddy` só anda até o `Goal` que recebe e avisa quando chega.
-- **Nunca um em cima do outro:** o teste de sorteio em `stage.test.ts` roda centenas de sequências nos dois cards e confere que o corpo de um não encosta em nada do outro. Desenho novo mais largo que os de hoje pode quebrar esse teste: reveja o `PITCH` em `world.ts`.
+- **Nunca um em cima do outro:** o teste de sorteio em `stage.test.ts` roda centenas de sequências nos dois cards, de 3 a 6 bonecos, e confere que o corpo de um não encosta em nada do outro. Desenho novo mais largo que os de hoje pode quebrar esse teste: reveja o `PITCH` em `world.ts`.
 - O canto esquerdo da borda de cima do card (`LEFT_RESERVE`) fica livre para a webcam da reunião (`webcamSpot`): ninguém para nem faz cena ali. `webcam.test.ts` confere que ela cabe ali em todas as escalas de tela.
 
 ### Música e reunião
@@ -116,20 +118,29 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   3. O mapeamento em `TOOL_STATES` (`shared/sessions.ts`), se vier de uma ferramenta.
   4. O ciclo do `CYCLE` em `main/mock.ts`.
 - **Novo evento de hook:** mude `HOOK_EVENTS` em `shared/types.ts` **e** `EVENTS` em `scripts/hooks.mjs`. As duas listas precisam ser iguais. Depois trate o evento em `SessionTracker.next`.
-- **Nova preferência da bandeja** (o valor de quem nunca mexeu vai em `DEFAULTS`; cada mudança grava o objeto inteiro, então mudar um padrão não muda quem já tem o arquivo):
-  1. `Settings` e `DEFAULTS` em `main/settings.ts`.
-  2. `WidgetPrefs` em `shared/types.ts`, se o renderer precisar dela.
-  3. A desestruturação em `sendPrefs` (`main/index.ts`).
-  4. O item em `main/tray.ts`, com o texto nos dois idiomas em `shared/i18n.ts`.
-  5. A lista "Use" / "Usar" do README, se for uma opção que o usuário procura.
+- **Nova preferência** (o valor de quem nunca mexeu vai em `DEFAULTS`; cada mudança grava o objeto inteiro, então mudar um padrão não muda quem já tem o arquivo):
+  1. `Settings`, `DEFAULTS` e a validação ao carregar em `main/settings.ts`.
+  2. A chave em `SettingChange`, `parseSetting` e `SettingsView` (`shared/prefs.ts`), com teste em `prefs.test.ts`.
+  3. O `case` em `applySetting` e o campo em `settingsView` (`main/index.ts`). A bandeja e a tela usam o mesmo `applySetting`.
+  4. `WidgetPrefs` em `shared/types.ts` e a desestruturação em `sendPrefs`, se o widget precisar dela.
+  5. O controle em `settings/SettingsApp.tsx` (e na bandeja, só se for um atalho que se usa toda hora), com o texto nos dois idiomas em `shared/i18n.ts`.
+  6. A lista "Use" / "Usar" do README.
 - **Mudar a API de `scripts/hooks.mjs`:** atualize `scripts/hooks.d.mts`, que dá os tipos para o main.
 
 ## Idiomas
 
 - Português (`pt`) e inglês (`en`). Todo texto que o usuário vê (bandeja, caixas de diálogo, card, faixa, tooltips) sai de `strings(lang)` em `shared/i18n.ts`. O tipo `Strings` vem do dicionário `pt`, então o `en` não compila faltando chave, e `i18n.test.ts` confere que nenhum texto ficou vazio.
-- O main decide o idioma: `settings.lang`, ou o do Windows (`langFor`) enquanto ninguém escolheu no menu "Idioma / Language". Ele vai ao renderer em `WidgetPrefs.lang`.
+- O main decide o idioma: `settings.lang`, ou o do Windows (`langFor`) enquanto ninguém escolheu (na tela ou no menu "Idioma / Language"). Ele vai ao renderer em `WidgetPrefs.lang`.
 - As funções puras que geram texto (`format.ts`, `updateItems`, `checkMessage`) recebem `lang` no fim, com `'pt'` de padrão.
-- As bandeirinhas do menu são desenhadas em `main/flags.ts` (o menu nativo não mostra emoji de bandeira).
+- As bandeirinhas são desenhadas em `shared/flags.ts` (o Windows não mostra emoji de bandeira); `main/flags.ts` as passa para o menu, e a tela as desenha num canvas.
+
+## Tela de configurações e tema
+
+- `main/settingsWindow.ts` abre uma janela comum (com moldura) que carrega o mesmo renderer em `#settings` (`main.tsx` escolhe `SettingsApp` ou `App`). Mesmo preload, `sandbox` e CSP do widget. Uma só por vez: abrir de novo foca a que existe.
+- Abre por **Configurações…** na bandeja ou com clique duplo no ícone. A bandeja ficou só com os atalhos (travar, click-through, modos, esconder, idioma) e as ações de versão (instalar ou baixar).
+- A tela não guarda estado: mostra o `SettingsView` que o main manda (`pushSettings`) e pede cada mudança por `set`. O main manda de novo depois de qualquer mudança, inclusive as da bandeja, das contas e do updater (`onChange`).
+- **Tema:** `system` (padrão), `dark` ou `light`. O main resolve `system` com `nativeTheme` e manda o tema resolvido em `WidgetPrefs.theme`. O CSS troca as variáveis em `:root[data-theme='light']`; a tela tem as dela em `settings/settings.css`.
+- **Alerta de uso:** `alertAt` (70, 80 ou 90%) decide quando a barra fica vermelha (`AlertLevel`, um contexto do React) e quando a notificação opcional (`notify`) avisa. A regra de avisar uma vez por cruzamento fica em `shared/alerts.ts`; abrir o app já acima não avisa.
 - O painel de debug e os logs não são traduzidos.
 
 ## Sprites
@@ -171,7 +182,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Faz backup antes de gravar e grava de forma atômica.
   - JSON inválido gera erro sem tocar no arquivo.
 - **Versões novas:**
-  - O updater só fala com o GitHub (`github.com` e `objects.githubusercontent.com`) e não manda token nem dado nenhum.
+  - O updater só fala com o GitHub (`github.com` e os servidores de arquivos dele, `*.githubusercontent.com`) e não manda token nem dado nenhum.
   - Com "Procurar novas versões" desligado, não consulta nada sozinho. Só o "Procurar versão nova agora" consulta.
   - Instala só quando o usuário clica ou quando o app fecha. Falha de rede vira estado `error` e um `console.warn`, nunca uma caixa de diálogo não pedida.
   - O instalador é `oneClick` e `perMachine: false`: sempre em `%LOCALAPPDATA%\Programs`, sem pedir administrador. Não volte o `allowToChangeInstallationDirectory`, porque em `Program Files` cada atualização pediria administrador.

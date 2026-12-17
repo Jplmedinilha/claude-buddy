@@ -1,0 +1,328 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { FLAG_SIZE, flagPixels } from '../../../shared/flags'
+import { LANG_NAMES, LANGS, LOCALE, strings, type Lang, type Strings } from '../../../shared/i18n'
+import {
+  ALERT_LEVELS,
+  BUDDY_LIMIT,
+  LIGHT_BUDDIES,
+  OPACITIES,
+  THEMES,
+  type BoolKey,
+  type SettingChange,
+  type SettingsView,
+  type Theme,
+  type WidgetMode
+} from '../../../shared/prefs'
+
+/** A bandeirinha do idioma, com os mesmos pixels da bandeja. */
+function Flag({ lang }: Readonly<{ lang: Lang }>) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    const image = ctx.createImageData(FLAG_SIZE, FLAG_SIZE)
+    image.data.set(flagPixels(lang))
+    ctx.putImageData(image, 0, 0)
+  }, [lang])
+  return <canvas ref={ref} className="flag" width={FLAG_SIZE} height={FLAG_SIZE} aria-hidden="true" />
+}
+
+interface Option<T> {
+  value: T
+  label: string
+  icon?: ReactNode
+}
+
+/** Botões lado a lado, um marcado (um grupo de rádio). */
+function Segmented<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange
+}: Readonly<{ label: string; value: T; options: Option<T>[]; onChange: (v: T) => void }>) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          className="seg__item"
+          onClick={() => o.value !== value && onChange(o.value)}
+        >
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Uma linha: o nome e a explicação à esquerda, o controle à direita. */
+function Row({
+  label,
+  hint,
+  htmlFor,
+  children
+}: Readonly<{ label: string; hint?: string; htmlFor?: string; children: ReactNode }>) {
+  return (
+    <div className="srow">
+      <div className="srow__text">
+        {htmlFor ? (
+          <label className="srow__label" htmlFor={htmlFor}>
+            {label}
+          </label>
+        ) : (
+          <span className="srow__label">{label}</span>
+        )}
+        {hint ? <span className="srow__hint">{hint}</span> : null}
+      </div>
+      <div className="srow__control">{children}</div>
+    </div>
+  )
+}
+
+/** Um interruptor liga/desliga, com o nome na linha. */
+function Toggle({
+  label,
+  hint,
+  checked,
+  onChange
+}: Readonly<{ label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void }>) {
+  const id = useId()
+  return (
+    <Row label={label} hint={hint} htmlFor={id}>
+      <input
+        id={id}
+        type="checkbox"
+        role="switch"
+        className="switch"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    </Row>
+  )
+}
+
+function Section({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
+  return (
+    <section className="section">
+      <h2 className="section__title">{title}</h2>
+      <div className="section__body">{children}</div>
+    </section>
+  )
+}
+
+const THEME_LABEL = (t: Strings): Record<Theme, string> => ({ system: t.themeSystem, dark: t.themeDark, light: t.themeLight })
+const MODE_LABEL = (t: Strings): Record<WidgetMode, string> => ({
+  normal: t.modeNormal,
+  compact: t.modeCompact,
+  taskbar: t.modeTaskbar
+})
+const INTEGRATION_LABEL = (t: Strings): Record<SettingsView['integration'], string> => ({
+  all: t.integrationAll,
+  some: t.integrationSome,
+  none: t.integrationNone
+})
+
+/** A seção de versões: a preferência, o "Procurar agora" com o resultado na própria tela, e instalar ou baixar. */
+function Updates({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+  const [result, setResult] = useState<{ message: string; detail?: string; error: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const { updates } = view
+  const { status, version } = updates.state
+  const check = async (): Promise<void> => {
+    setBusy(true)
+    setResult(null)
+    try {
+      setResult(await window.buddy.checkUpdates())
+    } finally {
+      setBusy(false)
+    }
+  }
+  const checking = busy || status === 'checking'
+  return (
+    <Section title={t.secUpdates}>
+      <Row label={t.version(view.version)} hint={updates.packaged ? t.updatesHint : t.devNoUpdates}>
+        <button
+          type="button"
+          className="btn"
+          disabled={!updates.packaged || checking || status === 'downloading'}
+          onClick={() => void check()}
+        >
+          {checking ? t.checking : status === 'downloading' && version ? t.downloading(version) : t.checkNow}
+        </button>
+      </Row>
+      {result ? (
+        <p className={result.error ? 'note note--warn' : 'note'} role="status">
+          {result.message}
+          {result.detail ? <span className="note__detail">{result.detail}</span> : null}
+        </p>
+      ) : null}
+      {status === 'ready' && version && !updates.manual ? (
+        <div className="actions">
+          <button type="button" className="btn btn--primary" onClick={() => window.buddy.settingsAction('installUpdate')}>
+            {t.installVersion(version)}
+          </button>
+        </div>
+      ) : null}
+      {status === 'available' && version && updates.manual ? (
+        <div className="actions">
+          <button type="button" className="btn btn--primary" onClick={() => window.buddy.settingsAction('openRelease')}>
+            {t.downloadVersion(version)}
+          </button>
+        </div>
+      ) : null}
+      {updates.packaged ? (
+        <Toggle label={t.checkUpdates} checked={updates.enabled} onChange={(v) => set({ key: 'checkUpdates', value: v })} />
+      ) : null}
+    </Section>
+  )
+}
+
+const set = (change: SettingChange): void => window.buddy.set(change)
+const setBool = (key: BoolKey) => (value: boolean) => set({ key, value })
+
+/** A tela de configurações (\`#settings\`): mostra o que o main manda e pede cada mudança a ele. */
+export function SettingsApp() {
+  const [view, setView] = useState<SettingsView | null>(null)
+  const accountId = useId()
+  const maxId = useId()
+
+  useEffect(() => {
+    const off = window.buddy.onSettings(setView)
+    window.buddy.settingsReady()
+    return off
+  }, [])
+
+  useEffect(() => {
+    if (!view) return
+    const t = strings(view.lang)
+    document.documentElement.lang = LOCALE[view.lang]
+    document.documentElement.dataset.theme = view.resolvedTheme
+    document.title = t.settingsTitle
+  }, [view])
+
+  if (!view) return null
+  const t = strings(view.lang)
+
+  return (
+    <main className="settings">
+      <h1 className="settings__title">{t.settingsTitle}</h1>
+
+      <Section title={t.secGeneral}>
+        <Row label={t.language}>
+          <Segmented
+            label={t.language}
+            value={view.lang}
+            options={LANGS.map((l) => ({ value: l, label: LANG_NAMES[l], icon: <Flag lang={l} /> }))}
+            onChange={(value) => set({ key: 'lang', value })}
+          />
+        </Row>
+        <Row label={t.theme}>
+          <Segmented
+            label={t.theme}
+            value={view.theme}
+            options={THEMES.map((value) => ({ value, label: THEME_LABEL(t)[value] }))}
+            onChange={(value) => set({ key: 'theme', value })}
+          />
+        </Row>
+        <Toggle label={t.startWithWindows} checked={view.startWithWindows} onChange={setBool('startWithWindows')} />
+      </Section>
+
+      <Section title={t.secWidget}>
+        <Row label={t.mode}>
+          <Segmented
+            label={t.mode}
+            value={view.mode}
+            options={(['normal', 'compact', 'taskbar'] as const).map((value) => ({ value, label: MODE_LABEL(t)[value] }))}
+            onChange={(value) => set({ key: 'mode', value })}
+          />
+        </Row>
+        <Toggle label={t.clickThrough} hint={t.clickThroughHint} checked={view.clickThrough} onChange={setBool('clickThrough')} />
+        <Toggle label={t.lock} checked={view.locked} onChange={setBool('locked')} />
+        <Row label={t.opacity}>
+          <Segmented
+            label={t.opacity}
+            value={view.opacity}
+            options={OPACITIES.map((value) => ({ value, label: `${value * 100}%` }))}
+            onChange={(value) => set({ key: 'opacity', value })}
+          />
+        </Row>
+        <Row label={t.alertAt} hint={t.alertHint}>
+          <Segmented
+            label={t.alertAt}
+            value={view.alertAt}
+            options={ALERT_LEVELS.map((value) => ({ value, label: `${value}%` }))}
+            onChange={(value) => set({ key: 'alertAt', value })}
+          />
+        </Row>
+        <Toggle label={t.notify} hint={t.notifyHint} checked={view.notify} onChange={setBool('notify')} />
+      </Section>
+
+      <Section title={t.secBuddies}>
+        <Toggle label={t.showBuddies} checked={!view.hideBuddy} onChange={(on) => set({ key: 'hideBuddy', value: !on })} />
+        <Row label={t.maxBuddies} hint={t.maxBuddiesHint} htmlFor={maxId}>
+          <div className="range">
+            <input
+              id={maxId}
+              type="range"
+              min={1}
+              max={BUDDY_LIMIT}
+              step={1}
+              value={view.maxBuddies}
+              disabled={view.hideBuddy}
+              onChange={(e) => set({ key: 'maxBuddies', value: Number(e.target.value) })}
+            />
+            <output htmlFor={maxId} className="range__value">
+              {view.maxBuddies}
+            </output>
+          </div>
+        </Row>
+        {view.maxBuddies > LIGHT_BUDDIES && !view.hideBuddy ? (
+          <p className="note note--warn" role="status">
+            ⚠ {t.maxBuddiesWarning}
+          </p>
+        ) : null}
+        <Toggle label={t.forceMotion} hint={t.forceMotionHint} checked={view.forceMotion} onChange={setBool('forceMotion')} />
+        <Toggle label={t.music} hint={t.musicHint} checked={view.music} onChange={setBool('music')} />
+        <Toggle label={t.meeting} hint={t.meetingHint} checked={view.meeting} onChange={setBool('meeting')} />
+      </Section>
+
+      <Section title={t.secAccount}>
+        <Row label={t.account} htmlFor={accountId}>
+          <div className="inline">
+            {view.accounts.length > 0 ? (
+              <select
+                id={accountId}
+                className="select"
+                value={view.account ?? ''}
+                onChange={(e) => set({ key: 'account', value: e.target.value })}
+              >
+                {view.accounts.map((a) => (
+                  <option key={a.dir} value={a.dir} title={a.dir}>
+                    {view.accounts.filter((b) => b.label === a.label).length > 1 ? `${a.label} (${a.dir})` : a.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="srow__hint">{t.noAccountFound}</span>
+            )}
+            <button type="button" className="btn" onClick={() => window.buddy.settingsAction('addAccount')}>
+              {t.addFolder}
+            </button>
+          </div>
+        </Row>
+        <Toggle
+          label={t.integration}
+          hint={`${INTEGRATION_LABEL(t)[view.integration]}. ${t.integrationHint}`}
+          checked={view.integration === 'all'}
+          onChange={setBool('integration')}
+        />
+      </Section>
+
+      <Updates view={view} t={t} />
+    </main>
+  )
+}

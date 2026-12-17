@@ -18,7 +18,6 @@ import {
   trayEdge,
   type TaskbarRect
 } from './taskbar'
-import { MAX_BUDDIES } from './types'
 
 const SCREEN = { x: 0, y: 0, w: 1536, h: 864 }
 const SCALES = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3]
@@ -65,7 +64,7 @@ describe('stripLayout', () => {
           expect(l.slotTop).toBeGreaterThan(l.lift)
           expect(l.slotTop + l.slot).toBeLessThan(l.lift + h)
           expect(whole(l.slot * scale) && whole((l.slotTop - l.lift) * scale)).toBe(true)
-          for (let i = 0; i < MAX_BUDDIES; i++) {
+          for (let i = 0; i < l.perSide; i++) {
             expect(whole(slotX(l, i) * scale)).toBe(true)
             expect(whole(slotX(l, i, true) * scale)).toBe(true)
           }
@@ -74,14 +73,15 @@ describe('stripLayout', () => {
     }
   })
 
-  it('os bonecos não se encostam, não encostam na pílula e não saem da faixa', () => {
+  it.each([1, 3, 6])('os bonecos não se encostam, não encostam na pílula e não saem da faixa (máximo %i)', (max) => {
     for (const scale of SCALES) {
-      const l = stripLayout(48, scale, true)
-      const left = Array.from({ length: MAX_BUDDIES }, (_, i) => slotX(l, i))
-      const right = Array.from({ length: MAX_BUDDIES }, (_, i) => slotX(l, i, true))
+      const l = stripLayout(48, scale, true, true, max)
+      expect(l.perSide).toBe(max)
+      const left = Array.from({ length: max }, (_, i) => slotX(l, i))
+      const right = Array.from({ length: max }, (_, i) => slotX(l, i, true))
       expect(left[0] + l.slot).toBeLessThan(l.pillX)
       expect(right[0]).toBeGreaterThan(pillRight(l))
-      for (let i = 1; i < MAX_BUDDIES; i++) {
+      for (let i = 1; i < max; i++) {
         expect(left[i] + l.slot).toBeLessThanOrEqual(left[i - 1] + 1e-9)
         expect(right[i]).toBeGreaterThanOrEqual(right[i - 1] + l.slot - 1e-9)
       }

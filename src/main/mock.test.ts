@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUDDY_STATES, MAX_BUDDIES } from '../shared/types'
+import { BUDDY_STATES } from '../shared/types'
 import { CYCLE, cycleAt, MEETING_CYCLE, mockCrew, mockMeeting, MUSIC_TOGGLE_MS } from './mock'
 
 describe('ciclo do dev:mock', () => {
@@ -23,7 +23,7 @@ describe('ciclo do dev:mock', () => {
       sizes.add(crew.length)
       expect(crew.map((m) => m.slot)).toEqual([...crew.map((m) => m.slot)].sort())
     }
-    expect([...sizes].sort()).toEqual([1, 2, MAX_BUDDIES])
+    expect([...sizes].sort()).toEqual([1, 2, 3])
   })
 })
 

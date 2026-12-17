@@ -1,6 +1,17 @@
 /** Janela transparente onde os bonequinhos andam: o card fica embaixo e as duas cadeiras de praia à direita dele. */
 export const WIN = { w: 600, h: 250 } as const
 
+/** Cada boneco a mais que 3 ganha uma cadeira e um ponto de trabalho no chão, à direita (a distância entre os dois). */
+export const EXTRA_PITCH = 84
+/** Folga para o último ponto de trabalho do chão caber inteiro na janela. */
+const EXTRA_MARGIN = 24
+
+/** A janela do widget solto para até `maxBuddies` bonecos: até 3, a de sempre; mais que isso, ela cresce para a direita. */
+export function winFor(maxBuddies: number): { w: number; h: number } {
+  const extra = Math.max(0, maxBuddies - 3)
+  return { w: extra > 0 ? WIN.w + EXTRA_MARGIN + extra * EXTRA_PITCH : WIN.w, h: WIN.h }
+}
+
 /** Lado de um quadro da pixel art, em pixels de arte (o `ART` dos sprites). */
 export const ART_SIZE = 32
 

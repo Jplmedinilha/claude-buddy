@@ -1,4 +1,4 @@
-import { WIN, type Rect } from '../../shared/layout'
+import { WIN, winFor, type Rect } from '../../shared/layout'
 
 /** Onde cada bonequinho pisa: a borda de cima do card ou o chão ao lado dele (base da janela). */
 export type Floor = 'card' | 'ground'
@@ -29,12 +29,21 @@ const groundEdge = (card: Rect): number => card.x + card.w + 14
 
 export const floorY = (floor: Floor, card: Rect): number => (floor === 'card' ? card.y : WIN.h)
 
-/** Lugares de descanso: a cadeira de sempre, a segunda (espelhada, do outro lado do cooler) e a beirada do card. */
-export const REST_IDS = ['chair', 'chair2', 'perch'] as const
+/**
+ * Lugares de descanso: a cadeira de sempre, a segunda (espelhada, do outro lado do cooler) e a beirada do card. Com mais
+ * de 3 bonecos, mais cadeiras no chão à direita: a 3 e a 4 em par, com outro cooler no meio, e a 5.
+ */
+export const REST_IDS = ['chair', 'chair2', 'perch', 'chair3', 'chair4', 'chair5'] as const
 export type RestId = (typeof REST_IDS)[number]
+/** As cadeiras viradas para a esquerda (para a do par). */
+export const flippedRest = (id: RestId): boolean => id === 'chair2' || id === 'chair4'
 
 export interface Places {
   rest: Record<RestId, Spot>
+  /** Os lugares de descanso que existem com este máximo de bonecos, na ordem de preferência. */
+  restIds: RestId[]
+  /** Largura da janela (cresce com o máximo de bonecos). */
+  width: number
   /** Pontos de trabalho, do preferido (perto das cadeiras) para o último. */
   work: Spot[]
   /** Onde dois se encontram para um brinde ou um toca-aqui. */
@@ -52,21 +61,35 @@ const PITCH = 84
 /** A segunda cadeira fica do outro lado do cooler, virada para a primeira. */
 const CHAIR_GAP = 84
 
-export function placesFor(card: Rect): Places {
+/** Até onde vai um ponto (de trabalho ou cadeira) no chão: o desenho inteiro dentro da janela. */
+const lastGroundX = (width: number): number => width - 63
+
+/** Os lugares do card `card` numa janela para até `maxBuddies` bonecos (veja `winFor`). */
+export function placesFor(card: Rect, maxBuddies = 3): Places {
+  const { w: width } = winFor(maxBuddies)
   // A cadeira fica encostada no canto direito do card (pode cobrir o %; quando ele sai, aparece).
   const chair: Spot = { x: card.x + card.w + 12, floor: 'ground' }
   const chair2: Spot = { x: chair.x + CHAIR_GAP, floor: 'ground' }
+  // As extras seguem o mesmo ritmo: costas com costas a cada PITCH, e o par 3-4 de frente, como o 1-2.
+  const chair3: Spot = { x: chair2.x + PITCH, floor: 'ground' }
+  const chair4: Spot = { x: chair3.x + CHAIR_GAP, floor: 'ground' }
+  const chair5: Spot = { x: chair4.x + PITCH, floor: 'ground' }
   const onCard: Spot[] = []
   for (let x = card.x + LEFT_RESERVE + 27; x <= card.x + card.w - 39; x += PITCH) onCard.unshift({ x, floor: 'card' })
   // No card compacto não cabem três: o que faltar fica no chão, depois das cadeiras.
   const onGround: Spot[] = []
-  for (let x = chair2.x + PITCH; x <= WIN.w - 63; x += PITCH) onGround.push({ x, floor: 'ground' })
+  for (let x = chair2.x + PITCH; x <= lastGroundX(width); x += PITCH) onGround.push({ x, floor: 'ground' })
   const work = [...onCard, ...onGround]
+  const rest = { chair, chair2, perch: { x: card.x + 72, floor: 'card' as const }, chair3, chair4, chair5 }
+  const extra = Math.max(0, maxBuddies - 3)
+  const extraIds = (['chair3', 'chair4', 'chair5'] as const).slice(0, extra).filter((id) => rest[id].x <= lastGroundX(width))
   return {
-    rest: { chair, chair2, perch: { x: card.x + 72, floor: 'card' } },
+    rest,
+    restIds: ['chair', 'chair2', 'perch', ...extraIds],
+    width,
     work,
     meet: [{ x: chair.x + CHAIR_GAP / 2, floor: 'ground' }, ...onCard],
-    exit: { x: WIN.w + 40, floor: 'ground' }
+    exit: { x: width + 40, floor: 'ground' }
   }
 }
 

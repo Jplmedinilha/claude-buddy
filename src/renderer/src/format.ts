@@ -48,7 +48,8 @@ export function weekNowLabel(fraction: number, lang: Lang = 'pt'): string {
   return strings(lang).nowDay(Math.min(7, Math.floor(fraction * 7) + 1))
 }
 
-export const isHigh = (pct: number): boolean => pct > 80
+/** A barra fica vermelha acima do alerta escolhido nas configurações. */
+export const isHigh = (pct: number, alertAt = 80): boolean => pct > alertAt
 
 /** Duas consultas de 90 s sem sucesso: aí os números já podem estar velhos. */
 export const STALE_AFTER_MS = 2 * 90_000

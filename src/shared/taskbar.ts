@@ -4,7 +4,7 @@
  * andarem em cima da pílula. Aqui ficam só as contas (posição, escala, larguras), sem Electron.
  */
 import { ART_SIZE, type Rect } from './layout'
-import { MAX_BUDDIES } from './types'
+import { DEFAULT_MAX_BUDDIES } from './prefs'
 
 /** Altura da barra de tarefas do Windows 11 (DIP). Vale quando ela não reserva espaço: oculta automaticamente ou na vertical. */
 export const DEFAULT_TASKBAR_H = 48
@@ -76,19 +76,21 @@ export interface StripLayout {
   pillX: number
   /** Topo da pílula (DIP): a linha onde os bonecos pisam lá em cima. */
   pillTop: number
+  /** Lugares de cada lado da pílula: o máximo de bonecos, para todos caberem do mesmo lado. */
+  perSide: number
 }
 
 /**
  * A maior escala inteira em que o boneco (32 pixels de arte) cabe na altura da barra, com 2 pixels de folga em cima e
- * embaixo: 1 em 100% e 125%, 2 de 150% a 200%. Há 3 lugares de cada lado da pílula (a janela não muda de largura quando
- * alguém chega, sai ou troca de lado); o que sobra é transparente e deixa o clique passar. `roof` = há espaço acima da
- * barra (ela está embaixo).
+ * embaixo: 1 em 100% e 125%, 2 de 150% a 200%. Há `perSide` lugares de cada lado da pílula, o máximo de bonecos (a
+ * janela não muda de largura quando alguém chega, sai ou troca de lado); o que sobra é transparente e deixa o clique
+ * passar. `roof` = há espaço acima da barra (ela está embaixo).
  */
-export function stripLayout(height: number, scale: number, buddies: boolean, roof = true): StripLayout {
+export function stripLayout(height: number, scale: number, buddies: boolean, roof = true, perSide = DEFAULT_MAX_BUDDIES): StripLayout {
   const heightPx = Math.round(height * scale)
   const unit = buddies ? Math.max(0, Math.floor((heightPx - 2 * PAD_PX) / ART_SIZE)) : 0
   const slotPx = ART_SIZE * unit
-  const sidePx = unit > 0 ? MAX_BUDDIES * slotPx + Math.round(STRIP_GAP * scale) : 0
+  const sidePx = unit > 0 ? perSide * slotPx + Math.round(STRIP_GAP * scale) : 0
   const lift = unit > 0 && roof ? Math.max(0, Math.ceil((ROOF_ART * unit) / scale - PILL_PAD)) : 0
   const pillX = sidePx / scale
   const pillEndPx = Math.round((pillX + PILL_W) * scale)
@@ -101,7 +103,8 @@ export function stripLayout(height: number, scale: number, buddies: boolean, roo
     slot: slotPx / scale,
     slotTop: lift + (heightPx - PAD_PX - slotPx) / scale,
     pillX,
-    pillTop: lift + PILL_PAD
+    pillTop: lift + PILL_PAD,
+    perSide
   }
 }
 

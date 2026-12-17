@@ -3,6 +3,7 @@ import type { Rect } from '../../../shared/layout'
 import type { CrewMember, MeetingState, MusicState } from '../../../shared/types'
 import { beachChair, cooler } from '../sprites/idle'
 import { Stage, type Play } from '../stage'
+import { flippedRest } from '../world'
 import { artUnit, Buddy, Prop } from './Buddy'
 import { Webcam } from './Webcam'
 
@@ -22,20 +23,22 @@ interface CrewProps {
   music: MusicState | null
   meeting: MeetingState | null
   play: PlayRequest | null
+  /** Quantos bonecos podem aparecer: mais que 3 abre lugares à direita. */
+  maxBuddies: number
 }
 
 /**
  * Os bonequinhos e o cenário (cadeiras, cooler e a webcam da reunião). O palco decide onde cada um fica; cada `Buddy` só
  * anda até lá.
  */
-export function Crew({ crew, card, forceMotion, music, meeting, play }: Readonly<CrewProps>) {
+export function Crew({ crew, card, forceMotion, music, meeting, play, maxBuddies }: Readonly<CrewProps>) {
   const stageRef = useRef<Stage | null>(null)
   stageRef.current ??= new Stage({ unit: artUnit() })
   const stage = stageRef.current
   const [, setVersion] = useState(0)
   const refresh = useCallback(() => setVersion(stage.version), [stage])
   // No próprio render (não num efeito): com o card novo, os bonecos já recebem os lugares novos e não andam no ar.
-  stage.setCard(card, performance.now())
+  stage.setCard(card, performance.now(), maxBuddies)
 
   useEffect(() => {
     stage.setCrew(crew, performance.now())
@@ -75,11 +78,15 @@ export function Crew({ crew, card, forceMotion, music, meeting, play }: Readonly
   )
 
   const { rest, exit } = stage.where
+  const chairs = stage.chairs()
   return (
     <>
-      <Prop anim={beachChair} spot={rest.chair} card={card} />
+      {chairs.map((id) => (
+        <Prop key={id} anim={beachChair} spot={rest[id]} card={card} flip={flippedRest(id)} />
+      ))}
       <Prop anim={cooler} spot={rest.chair} card={card} />
-      {stage.showsChair2 ? <Prop anim={beachChair} spot={rest.chair2} card={card} flip /> : null}
+      {/* O segundo par de cadeiras ganha o próprio cooler. */}
+      {chairs.includes('chair4') ? <Prop anim={cooler} spot={rest.chair3} card={card} /> : null}
       <Webcam card={card} meeting={meeting} forceMotion={forceMotion} />
       {stage.cast().map(({ slot, goal, enter }) => (
         <Buddy

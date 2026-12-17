@@ -1,5 +1,6 @@
-import { useEffect, type CSSProperties, type PointerEvent } from 'react'
+import { createContext, useContext, useEffect, type CSSProperties, type PointerEvent } from 'react'
 import { strings, type Lang } from '../../../shared/i18n'
+import { DEFAULT_ALERT } from '../../../shared/prefs'
 import type { Rect } from '../../../shared/layout'
 import type { MeetingState, UsageSnapshot, UsageWindow } from '../../../shared/types'
 import {
@@ -34,13 +35,17 @@ export const percentOf = (data: UsageWindow | null): number | null => data?.util
 export const fractionOf = (w: WindowInfo, now: number): number | null =>
   w.data?.resetsAt ? elapsedFraction(w.data.resetsAt, w.durationMs, now) : null
 
-/** A barra: preenchimento (vermelho acima de 80%) e a marquinha de "agora". */
+/** Acima de quanto (%) as barras ficam vermelhas: vem das configurações, para todas as barras (card e pílula). */
+export const AlertLevel = createContext<number>(DEFAULT_ALERT)
+
+/** A barra: preenchimento (vermelho acima do alerta) e a marquinha de "agora". */
 export function Meter({
   label,
   pct,
   fraction,
   tooltip
 }: Readonly<{ label: string; pct: number | null; fraction: number | null; tooltip?: string }>) {
+  const alertAt = useContext(AlertLevel)
   return (
     <div
       className="bar"
@@ -52,7 +57,7 @@ export function Meter({
       title={tooltip}
     >
       <div
-        className={pct != null && isHigh(pct) ? 'bar__fill bar__fill--high' : 'bar__fill'}
+        className={pct != null && isHigh(pct, alertAt) ? 'bar__fill bar__fill--high' : 'bar__fill'}
         style={{ width: `${Math.min(100, Math.max(0, pct ?? 0))}%` }}
       />
       {fraction != null ? <div className="bar__now" style={{ left: `${fraction * 100}%` }} /> : null}
