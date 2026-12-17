@@ -29,6 +29,8 @@ export interface HookEvent {
   hook_event_name: (typeof HOOK_EVENTS)[number]
   session_id: string
   tool_name?: string
+  /** Pasta da conta do Claude Code que mandou o evento. Ausente (hook antigo) = `~/.claude`. */
+  config_dir?: string
 }
 
 /** Quantos bonequinhos cabem na tela. Com mais sessões, aparecem as que mandaram eventos por último. */
@@ -53,6 +55,11 @@ export interface UsageSnapshot {
   sevenDay: UsageWindow | null
   /** Epoch ms do último sucesso. */
   updatedAt: number | null
+  /**
+   * Conta do Claude Code destes números (nome da pasta). Vai junto com eles para o card nunca mostrar os números de uma
+   * conta com o nome de outra. Ausente com uma conta só: o nome não ajudaria em nada.
+   */
+  account?: string
 }
 
 /** Status do Spotify na central de mídia do Windows (`none` = fechado ou sem sessão). */
@@ -84,6 +91,11 @@ export interface WidgetPrefs {
   hideBuddy: boolean
   /** Card pequeno, só com as barras. */
   compact: boolean
+  /**
+   * Modo barra de tarefas: a faixa fica em cima da barra, que tem essa altura (DIP). `roof` = a barra está embaixo e sobra
+   * espaço em cima dela para os bonecos subirem na pílula (veja `stripLayout`). `null` = card normal.
+   */
+  taskbar: { height: number; roof: boolean } | null
 }
 
 /** API exposta pelo preload em `window.buddy`. */
@@ -97,8 +109,14 @@ export interface BuddyApi {
   onMusic(cb: (music: MusicState) => void): () => void
   /** Reunião no Teams. Tem prioridade sobre a música: os dois nunca aparecem juntos. */
   onMeeting(cb: (meeting: MeetingState) => void): () => void
+  /** `true` = falta ligar a integração com o Claude Code: o card mostra o aviso que abre a ativação. */
+  onIntegration(cb: (missing: boolean) => void): () => void
+  /** Clicou no aviso: o main pergunta se pode ligar a integração e liga. */
+  setupIntegration(): void
   /** O mouse está sobre algo clicável (card, painel): a janela para de deixar cliques passarem. */
   setInteractive(interactive: boolean): void
+  /** Como `setInteractive`, mas vale também no modo click-through: só para o aviso da integração. */
+  setAlwaysInteractive(interactive: boolean): void
   /** Começa/termina o arrasto da janela pela alça do card. */
   drag(active: boolean): void
 }

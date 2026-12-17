@@ -11,7 +11,8 @@ import {
   usageDetail,
   usageNotice,
   weekNowLabel,
-  WEEK
+  WEEK,
+  withAccount
 } from './format'
 
 const at = (d: number, h: number, m = 0): number => new Date(2026, 11, d, h, m).getTime() // dez/2026, horário local
@@ -126,5 +127,12 @@ describe('meetingLabel', () => {
   it('diz se está em reunião e se a câmera está ligada', () => {
     expect(meetingLabel({ inMeeting: true, camera: false })).toBe('Em reunião no Teams')
     expect(meetingLabel({ inMeeting: true, camera: true })).toBe('Em reunião no Teams · câmera ligada')
+  })
+})
+
+describe('withAccount', () => {
+  it('junta o nome da conta ao texto só quando há conta', () => {
+    expect(withAccount('Sessão atual: 40%', '.claude-my')).toBe('Sessão atual: 40% · conta .claude-my')
+    expect(withAccount('Sessão atual: 40%', undefined)).toBe('Sessão atual: 40%')
   })
 })

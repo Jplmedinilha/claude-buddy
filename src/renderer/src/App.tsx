@@ -3,12 +3,13 @@ import { cardFor } from '../../shared/layout'
 import type { BuddyState, CrewMember, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../../shared/types'
 import { Crew, type PlayRequest } from './components/Crew'
 import { DebugPanel } from './components/DebugPanel'
+import { TaskbarStrip } from './components/TaskbarStrip'
 import { UsageCard } from './components/UsageCard'
 import { PLAY_SETUP, withDebug } from './debug'
 import type { Play } from './stage'
 
 const LOADING: UsageSnapshot = { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null }
-const DEFAULT_PREFS: WidgetPrefs = { locked: false, forceMotion: false, hideBuddy: false, compact: false }
+const DEFAULT_PREFS: WidgetPrefs = { locked: false, forceMotion: false, hideBuddy: false, compact: false, taskbar: null }
 const PLAYING: MusicState = { playing: true, headphones: true }
 
 export function App() {
@@ -25,6 +26,8 @@ export function App() {
   /** `null` até o main mandar (abriu no meio da reunião = tudo já no lugar, sem animação de entrada). */
   const [meeting, setMeeting] = useState<MeetingState | null>(null)
   const [forcedMeeting, setForcedMeeting] = useState<MeetingState | null>(null)
+  /** Falta ligar a integração com o Claude Code (o main confere o settings.json das contas). */
+  const [integrationMissing, setIntegrationMissing] = useState(false)
   const [debug, setDebug] = useState(false)
   const [now, setNow] = useState(Date.now)
 
@@ -34,7 +37,8 @@ export function App() {
       window.buddy.onUsage(setUsage),
       window.buddy.onCrew(setCrew),
       window.buddy.onMusic(setMusic),
-      window.buddy.onMeeting(setMeeting)
+      window.buddy.onMeeting(setMeeting),
+      window.buddy.onIntegration(setIntegrationMissing)
     ]
     window.buddy.ready()
     return () => offs.forEach((off) => off())
@@ -67,6 +71,27 @@ export function App() {
 
   const card = cardFor(prefs.compact)
   const shownMeeting = forcedMeeting ?? meeting
+  // Com os bonecos escondidos, a integração não muda nada na tela: o aviso não aparece.
+  const setup = integrationMissing && !prefs.hideBuddy
+
+  // Na faixa da barra de tarefas não cabe o painel de debug: ele só abre com o widget solto.
+  if (prefs.taskbar) {
+    return (
+      <TaskbarStrip
+        usage={usage}
+        now={now}
+        crew={shown}
+        height={prefs.taskbar.height}
+        roof={prefs.taskbar.roof}
+        locked={prefs.locked}
+        hideBuddy={prefs.hideBuddy}
+        forceMotion={prefs.forceMotion}
+        music={forcedMusic ? PLAYING : music}
+        meeting={shownMeeting}
+        setup={setup}
+      />
+    )
+  }
 
   return (
     <>
@@ -78,6 +103,7 @@ export function App() {
         compact={prefs.compact}
         meeting={shownMeeting}
         forceMotion={prefs.forceMotion}
+        setup={setup}
       />
       {prefs.hideBuddy || !shown ? null : (
         <Crew

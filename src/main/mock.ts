@@ -1,4 +1,6 @@
+import { EventEmitter } from 'node:events'
 import type { BuddyState, CrewMember, MediaStatus, MeetingReading, UsageSnapshot } from '../shared/types'
+import type { UpdaterLike } from './updater'
 
 const FIVE_H = 5 * 3600_000
 const WEEK = 7 * 86_400_000
@@ -132,5 +134,32 @@ export function startMock(
     clearInterval(musicTimer)
     clearInterval(usageTimer)
     clearInterval(crewTimer)
+  }
+}
+
+/** Versão que o updater falso "encontra" no modo mock. */
+export const MOCK_VERSION = '9.9.9'
+
+/**
+ * Updater falso do modo mock: procura, acha, baixa e fica pronto, para ver os itens da bandeja em `npm run dev:mock` sem
+ * publicar nada. "Reiniciar e instalar" só avisa no log.
+ */
+export function mockUpdater(): UpdaterLike {
+  const events = new EventEmitter()
+  const later = (ms: number, event: string): void => void setTimeout(() => events.emit(event, { version: MOCK_VERSION }), ms)
+  return {
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
+    logger: null,
+    on: (event, listener) => events.on(event, listener),
+    checkForUpdates: async () => {
+      events.emit('checking-for-update')
+      await new Promise((r) => setTimeout(r, 1_500))
+      events.emit('update-available', { version: MOCK_VERSION })
+      later(1_000, 'download-progress')
+      later(4_000, 'update-downloaded')
+      return { isUpdateAvailable: true, updateInfo: { version: MOCK_VERSION } }
+    },
+    quitAndInstall: () => console.warn('[updater] mock: aqui o app fecharia e instalaria a versão', MOCK_VERSION)
   }
 }

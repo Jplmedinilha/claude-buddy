@@ -17,7 +17,10 @@ const api: BuddyApi = {
   onCrew: subscribe<CrewMember[]>('buddy:crew'),
   onMusic: subscribe<MusicState>('buddy:music'),
   onMeeting: subscribe<MeetingState>('buddy:meeting'),
+  onIntegration: subscribe<boolean>('buddy:integration'),
+  setupIntegration: () => ipcRenderer.send('buddy:setup'),
   setInteractive: (interactive) => ipcRenderer.send('buddy:interactive', interactive),
+  setAlwaysInteractive: (interactive) => ipcRenderer.send('buddy:interactive-always', interactive),
   drag: (active) => ipcRenderer.send('buddy:drag', active)
 }
 

@@ -42,7 +42,15 @@ describe('parseHookEvent', () => {
       tool_name: undefined
     })
   })
+  it('aceita a pasta da conta (config_dir), mesmo com mais de 200 caracteres', () => {
+    const dir = 'C:/Users/ana/' + 'pasta-longa/'.repeat(30) + '.claude-my'
+    expect(dir.length).toBeGreaterThan(200)
+    expect(parseHookEvent({ hook_event_name: 'Stop', session_id: 's1', config_dir: dir })?.config_dir).toBe(dir)
+  })
   it.each([
+    ['config_dir vazio', { hook_event_name: 'Stop', session_id: 's', config_dir: '' }],
+    ['config_dir que não é texto', { hook_event_name: 'Stop', session_id: 's', config_dir: 3 }],
+    ['config_dir gigante', { hook_event_name: 'Stop', session_id: 's', config_dir: 'x'.repeat(1025) }],
     ['não é objeto', 'oi'],
     ['nulo', null],
     ['evento desconhecido', { hook_event_name: 'Outro', session_id: 's' }],
@@ -63,6 +71,17 @@ describe('SessionTracker', () => {
 
   it('sem sessões, um boneco só, parado', () => {
     expect(new SessionTracker().crew(0)).toEqual([{ slot: 0, state: 'idle' }])
+  })
+
+  it('reset (trocou de conta): esquece as sessões e volta a um boneco parado, na cor de sempre', () => {
+    const t = new SessionTracker()
+    t.apply(ev('UserPromptSubmit', 'a'), 0)
+    t.apply(ev('UserPromptSubmit', 'b'), 0)
+    t.apply(ev('SessionEnd', 'a'), 1)
+    t.reset()
+    expect(t.crew(2)).toEqual([{ slot: 0, state: 'idle' }])
+    t.apply(ev('UserPromptSubmit', 'c'), 3)
+    expect(t.crew(3)).toEqual([{ slot: 0, state: 'thinking' }])
   })
 
   it('pensa depois do prompt, até a primeira ferramenta', () => {
@@ -105,6 +124,20 @@ describe('SessionTracker', () => {
     expect(states(t, 1)).toEqual({ 0: 'typing', 1: 'idle' })
     t.apply(ev('SessionStart', 'a'), 2)
     expect(states(t, 2)).toEqual({ 0: 'typing', 1: 'idle' })
+  })
+
+  it('um boneco por sessão aberta: 1 sessão, 1 boneco; 2, 2; 3, 3 (e o caminho de volta)', () => {
+    const t = new SessionTracker()
+    const ids = ['a', 'b', 'c']
+    ids.forEach((id, n) => {
+      t.apply(ev('SessionStart', id), n)
+      expect(t.crew(n)).toHaveLength(n + 1)
+    })
+    ids.forEach((id, n) => {
+      t.apply(ev('SessionEnd', id), 10 + n)
+      // A última a fechar deixa um boneco parado na cadeira: a tela nunca fica vazia.
+      expect(t.crew(10 + n)).toHaveLength(Math.max(1, ids.length - n - 1))
+    })
   })
 
   it('cada sessão tem o próprio boneco, cada um no seu estado', () => {

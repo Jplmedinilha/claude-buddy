@@ -1,11 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { Rect } from '../../../shared/layout'
-import { overlayFor } from '../../../shared/meeting'
 import type { MeetingState, MusicState } from '../../../shared/types'
 import { animationFor, poseAt, type AnimName } from '../sprites'
 import { ART, type Animation } from '../sprites/types'
-import { drawMusic, grooveOffset, NO_GROOVE, noteAt } from '../sprites/music'
-import { drawHeadset, gearFor, gearPose, type Gear } from '../sprites/headset'
+import { GearTrack, lookAt, paintLook } from '../sprites/paint'
 import { goalKey, type Goal } from '../stage'
 import { floorY, pathTo, pointAt, type Segment, type Spot } from '../world'
 
@@ -123,11 +121,7 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
     let drawnKey = ''
     let transform = ''
     let raf = 0
-    // Fone ou headset: até o main mandar música e reunião, nada anima (abriu tocando ou em reunião = já na cabeça).
-    let gearKnown = false
-    let gearFrom: Gear | null = null
-    let gearTo: Gear | null = null
-    let gearAt = -Infinity
+    const gear = new GearTrack()
 
     const tick = (t: number): void => {
       // Trocou o tamanho do card (modo compacto): reaparece direto no lugar novo.
@@ -184,33 +178,10 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
       if (next !== transform) canvas.style.transform = transform = next
 
       const music = musicRef.current
-      const meeting = meetingRef.current
-      const wear = gearFor(overlayFor(music, meeting))
-      if (wear !== gearTo) {
-        gearFrom = gearKnown ? gearTo : null
-        gearAt = gearKnown ? t : -Infinity
-        gearTo = wear
-      }
-      gearKnown = music !== null && meeting !== null
-      const gear = gearPose(gearFrom, gearTo, gearAt, t)
-      // Só dança de fone de música: em reunião (ou trocando o headset pelo fone) fica parado.
-      const grooving = gear.gear === 'phones' && !!music?.playing && !still() && !NO_GROOVE.includes(pose.name)
-      const groove = grooving ? grooveOffset(t) : { dx: 0, dy: 0 }
-      const note = grooving ? noteAt(t) : null
-      const head = anim.head?.(pose.frame) ?? null
-
-      const key = `${pose.name}:${pose.frame}:${gear.gear}:${gear.pose}:${groove.dx},${groove.dy}:${note?.x},${note?.y}`
-      if (key !== drawnKey) {
-        drawnKey = key
-        ctx.setTransform(1, 0, 0, 1, 0, 0)
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        ctx.setTransform(px, 0, 0, px, groove.dx * px, groove.dy * px)
-        ctx.imageSmoothingEnabled = false
-        anim.draw(ctx, pose.frame, tint)
-        if (head) drawMusic(ctx, head, gear.gear === 'phones' ? gear.pose : 'off', note)
-        if (head && gear.gear === 'headset') {
-          drawHeadset(ctx, head, gear.pose, (x, y) => anim.covers?.(pose.frame, x, y) ?? false)
-        }
+      const look = lookAt(pose.name, pose.frame, gear.pose(music, meetingRef.current, t), music, still(), t)
+      if (look.key !== drawnKey) {
+        drawnKey = look.key
+        paintLook(ctx, px, anim, look, tint)
       }
       raf = requestAnimationFrame(tick)
     }

@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent } from 'react'
+import { useEffect, type CSSProperties, type PointerEvent } from 'react'
 import type { Rect } from '../../../shared/layout'
 import type { MeetingState, UsageSnapshot, UsageWindow } from '../../../shared/types'
 import {
@@ -11,9 +11,10 @@ import {
   usageDetail,
   usageNotice,
   WEEK,
-  weekNowLabel
+  weekNowLabel,
+  withAccount
 } from '../format'
-import { interactive } from '../interactive'
+import { alwaysInteractive, interactive } from '../interactive'
 
 /** Legenda de "agora" embaixo da marquinha, sem vazar pelas pontas da barra. */
 function nowStyle(fraction: number): CSSProperties {
@@ -22,18 +23,18 @@ function nowStyle(fraction: number): CSSProperties {
   return { left: `${fraction * 100}%`, transform: 'translateX(-50%)' }
 }
 
-interface WindowInfo {
+export interface WindowInfo {
   title: string
   data: UsageWindow | null
   durationMs: number
 }
 
-const percentOf = (data: UsageWindow | null): number | null => data?.utilization ?? null
-const fractionOf = (w: WindowInfo, now: number): number | null =>
+export const percentOf = (data: UsageWindow | null): number | null => data?.utilization ?? null
+export const fractionOf = (w: WindowInfo, now: number): number | null =>
   w.data?.resetsAt ? elapsedFraction(w.data.resetsAt, w.durationMs, now) : null
 
 /** A barra: preenchimento (vermelho acima de 80%) e a marquinha de "agora". */
-function Meter({
+export function Meter({
   label,
   pct,
   fraction,
@@ -88,22 +89,46 @@ function UsageRow({ info, nowLabel, emptyLabel, now }: Readonly<RowProps>) {
   )
 }
 
-/** Compacto: só a barra; o detalhe fica no tooltip e no nome lido pelo leitor de tela. */
-function CompactRow({ info, emptyLabel, now }: Readonly<Omit<RowProps, 'nowLabel'>>) {
-  const detail = usageDetail(info.title, info.data, now, emptyLabel)
+/** Compacto: só a barra; o detalhe (e a conta, se houver mais de uma) fica no tooltip e no nome lido pelo leitor de tela. */
+function CompactRow({ info, emptyLabel, now, account }: Readonly<Omit<RowProps, 'nowLabel'> & { account?: string }>) {
+  const detail = withAccount(usageDetail(info.title, info.data, now, emptyLabel), account)
   return <Meter label={detail} pct={percentOf(info.data)} fraction={fractionOf(info, now)} tooltip={detail} />
 }
 
-function startDrag(e: PointerEvent<HTMLDivElement>): void {
+/** Começa o arrasto da janela (o main segue o cursor até soltar). */
+export function startDrag(e: PointerEvent<HTMLElement>): void {
   e.currentTarget.setPointerCapture(e.pointerId)
   window.buddy.drag(true)
 }
-const endDrag = (): void => window.buddy.drag(false)
+export const endDrag = (): void => window.buddy.drag(false)
 
 /** Luz "no ar": bolinha vermelha que pulsa devagar no canto do card. Parada com movimento reduzido, salvo se forçado. */
-function OnAir({ meeting, forceMotion }: Readonly<{ meeting: MeetingState; forceMotion: boolean }>) {
+export function OnAir({ meeting, forceMotion }: Readonly<{ meeting: MeetingState; forceMotion: boolean }>) {
   const label = meetingLabel(meeting)
   return <span className={forceMotion ? 'onair onair--force' : 'onair'} role="status" aria-label={label} title={label} />
+}
+
+const SETUP_HINT = 'A integração com o Claude Code está desligada: os bonequinhos não veem suas sessões. Clique para ativar.'
+
+/**
+ * Aviso de que falta ligar a integração com o Claude Code. Clicar abre a janela de ativação. Funciona até no modo
+ * click-through. `badge`: só um "!" na quina (compacto e faixa da barra de tarefas); senão, o texto no canto do card.
+ */
+export function SetupWarning({ badge }: Readonly<{ badge: boolean }>) {
+  // Some quando a integração liga, com o mouse em cima: sem o `pointerleave`, a janela ficaria segurando o mouse.
+  useEffect(() => () => window.buddy.setAlwaysInteractive(false), [])
+  return (
+    <button
+      type="button"
+      className={badge ? 'setup setup--badge' : 'setup'}
+      title={SETUP_HINT}
+      aria-label={SETUP_HINT}
+      onClick={() => window.buddy.setupIntegration()}
+      {...alwaysInteractive}
+    >
+      {badge ? '!' : '⚠ Integração desligada'}
+    </button>
+  )
 }
 
 interface CardProps {
@@ -115,19 +140,22 @@ interface CardProps {
   /** Em reunião no Teams: mostra a luz "no ar" (também no compacto e com o boneco escondido). */
   meeting: MeetingState | null
   forceMotion: boolean
+  /** Falta ligar a integração com o Claude Code: mostra o aviso que abre a ativação. */
+  setup: boolean
 }
 
-export function UsageCard({ usage, locked, now, card, compact, meeting, forceMotion }: Readonly<CardProps>) {
+export function UsageCard({ usage, locked, now, card, compact, meeting, forceMotion, setup }: Readonly<CardProps>) {
   const emptyLabel = usage.status === 'loading' ? 'Carregando…' : 'Sem dados'
   const notice = usageNotice(usage, now)
   const session: WindowInfo = { title: 'Sessão atual', data: usage.fiveHour, durationMs: FIVE_H }
   const week: WindowInfo = { title: 'Esta semana', data: usage.sevenDay, durationMs: WEEK }
   const style: CSSProperties = { left: card.x, top: card.y, width: card.w, height: card.h }
+  const { account } = usage
 
   let body
   if (notice?.kind === 'replace') {
     body = compact ? (
-      <p className="notice__title" role="status" title={notice.text}>
+      <p className="notice__title" role="status" title={withAccount(notice.text, account)}>
         {notice.title}
       </p>
     ) : (
@@ -140,18 +168,13 @@ export function UsageCard({ usage, locked, now, card, compact, meeting, forceMot
     body = (
       <>
         {notice ? <span className="card__dot" role="status" aria-label={notice.text} title={notice.text} /> : null}
-        <CompactRow info={session} emptyLabel={emptyLabel} now={now} />
-        <CompactRow info={week} emptyLabel={emptyLabel} now={now} />
+        <CompactRow info={session} emptyLabel={emptyLabel} now={now} account={account} />
+        <CompactRow info={week} emptyLabel={emptyLabel} now={now} account={account} />
       </>
     )
   } else {
     body = (
       <>
-        {notice ? (
-          <p className="card__note" role="status">
-            {notice.text}
-          </p>
-        ) : null}
         <UsageRow info={session} nowLabel={sessionNowLabel} emptyLabel={emptyLabel} now={now} />
         <UsageRow info={week} nowLabel={weekNowLabel} emptyLabel={emptyLabel} now={now} />
       </>
@@ -159,7 +182,12 @@ export function UsageCard({ usage, locked, now, card, compact, meeting, forceMot
   }
 
   return (
-    <section className={compact ? 'card card--compact' : 'card'} style={style} aria-label="Uso do Claude" {...interactive}>
+    <section
+      className={compact ? 'card card--compact' : 'card'}
+      style={style}
+      aria-label={withAccount('Uso do Claude', account)}
+      {...interactive}
+    >
       {locked ? null : (
         <div
           className="grip"
@@ -170,6 +198,21 @@ export function UsageCard({ usage, locked, now, card, compact, meeting, forceMot
         />
       )}
       {meeting?.inMeeting ? <OnAir meeting={meeting} forceMotion={forceMotion} /> : null}
+      {account && !compact ? (
+        <span className={meeting?.inMeeting ? 'card__account card__account--onair' : 'card__account'}>{account}</span>
+      ) : null}
+      {setup && compact ? <SetupWarning badge /> : null}
+      {/* Nota de dados antigos e aviso da integração dividem o canto de cima; com a conta à esquerda, sobra menos espaço. */}
+      {!compact && ((notice?.kind === 'note') || setup) ? (
+        <div className={account ? 'card__top card__top--account' : 'card__top'}>
+          {notice?.kind === 'note' ? (
+            <p className="card__note" role="status" title={notice.text}>
+              {notice.text}
+            </p>
+          ) : null}
+          {setup ? <SetupWarning badge={false} /> : null}
+        </div>
+      ) : null}
       {body}
     </section>
   )

@@ -1,5 +1,7 @@
+import { ART_SIZE } from '../../../shared/layout'
+
 /** Tamanho base de um frame, em pixels de arte. */
-export const ART = 32
+export const ART = ART_SIZE
 
 /**
  * Uma animação do bonequinho. O renderer só conhece esta interface, então dá para trocar a arte

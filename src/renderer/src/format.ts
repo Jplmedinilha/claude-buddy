@@ -68,6 +68,9 @@ export function usageNotice(usage: UsageSnapshot, now: number): UsageNotice | nu
   return { kind: 'note', text: `${p.note} · atualizado ${when(new Date(usage.updatedAt), now)}` }
 }
 
+/** Junta o nome da conta a um texto do card (tooltip, leitor de tela). Com uma conta só, não muda nada. */
+export const withAccount = (text: string, account: string | undefined): string => (account ? `${text} · conta ${account}` : text)
+
 /** Texto da luz "no ar" (tooltip e leitor de tela). Nada da reunião em si: só se está nela e se a câmera está ligada. */
 export function meetingLabel(m: MeetingState): string {
   return m.camera ? 'Em reunião no Teams · câmera ligada' : 'Em reunião no Teams'

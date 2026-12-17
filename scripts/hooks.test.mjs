@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { EVENTS, hasHooks, hookCommand, mergeHooks, removeHooks, updateSettingsFile } from './hooks.mjs'
+import { EVENTS, hasHooks, hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile } from './hooks.mjs'
 
 const CMD = 'node "C:/app/hooks/buddy-hook.js"'
 const SONAR = { matcher: 'Read', hooks: [{ type: 'command', command: 'powershell -File sonar.ps1', timeout: 60 }] }
@@ -17,6 +17,17 @@ const ours = (settings) =>
 describe('hookCommand', () => {
   it('usa barras normais e aspas (funciona no cmd e no Git Bash)', () => {
     expect(hookCommand('C:\\a b\\hooks\\buddy-hook.js')).toBe('node "C:/a b/hooks/buddy-hook.js"')
+  })
+  it('passa a pasta da conta como argumento, com barras normais e sem barra no fim', () => {
+    expect(hookCommand('C:\\app\\buddy-hook.js', 'C:\\Users\\ana\\.claude-my\\')).toBe(
+      'node "C:/app/buddy-hook.js" "C:/Users/ana/.claude-my"'
+    )
+  })
+})
+
+describe('settingsPath', () => {
+  it('é o settings.json da pasta da conta', () => {
+    expect(settingsPath(join('C:', 'contas', '.claude-my'))).toBe(join('C:', 'contas', '.claude-my', 'settings.json'))
   })
 })
 
@@ -33,6 +44,14 @@ describe('mergeHooks', () => {
   it('é idempotente', () => {
     const once = mergeHooks(third(), CMD)
     expect(mergeHooks(once, CMD)).toEqual(once)
+  })
+  it('reinstalar com a pasta da conta troca o comando antigo (sem a pasta) e continua idempotente', () => {
+    const withDir = hookCommand('C:/app/buddy-hook.js', 'C:/Users/ana/.claude-my')
+    const s = mergeHooks(mergeHooks(third(), CMD), withDir)
+    expect(ours(s).every((h) => h.command === withDir)).toBe(true)
+    expect(ours(s)).toHaveLength(EVENTS.length)
+    expect(mergeHooks(s, withDir)).toEqual(s)
+    expect(s.hooks.PreToolUse).toContainEqual(SONAR)
   })
   it('troca o caminho antigo se o projeto mudou de pasta', () => {
     const s = mergeHooks(mergeHooks(third(), 'node "D:/velho/hooks/buddy-hook.js"'), CMD)
@@ -65,6 +84,16 @@ describe('hasHooks', () => {
     expect(hasHooks({})).toBe(false)
     expect(hasHooks(mergeHooks(third(), CMD))).toBe(true)
     expect(hasHooks(mergeHooks({}, 'node "D:/outro/buddy-hook.js"'))).toBe(true)
+  })
+})
+
+describe('ourCommands', () => {
+  it('lista só os comandos dos nossos hooks, um por evento', () => {
+    expect(ourCommands(third())).toEqual([])
+    expect(ourCommands({ hooks: 'quebrado' })).toEqual([])
+    const cmds = ourCommands(mergeHooks(third(), CMD))
+    expect(cmds).toHaveLength(EVENTS.length)
+    expect(new Set(cmds)).toEqual(new Set([CMD]))
   })
 })
 

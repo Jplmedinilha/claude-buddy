@@ -1,5 +1,6 @@
-// Instala ou remove o hook do Claude Buddy no settings.json do Claude Code.
-//   npm run hooks:install    npm run hooks:uninstall
+// Instala ou remove o hook do Claude Buddy no settings.json de uma conta do Claude Code.
+//   npm run hooks:install [-- pasta]    npm run hooks:uninstall [-- pasta]
+// Sem pasta: CLAUDE_CONFIG_DIR, ou ~/.claude.
 // O merge é idempotente, preserva hooks de terceiros e faz backup antes de gravar.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,8 +12,15 @@ const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse'])
 /** Reconhece os nossos hooks pelo nome do script, mesmo que o projeto tenha mudado de pasta. */
 const MARKER = 'buddy-hook.js'
 
-/** Barras normais e aspas: o mesmo comando funciona no cmd e no Git Bash. */
-export const hookCommand = (scriptPath) => `node "${scriptPath.replaceAll('\\', '/')}"`
+/** Barras normais, sem barra no fim (`\"` no fim escaparia a aspa no cmd). */
+const slashes = (p) => p.replaceAll('\\', '/').replace(/\/+$/, '')
+
+/**
+ * Barras normais e aspas: o mesmo comando funciona no cmd e no Git Bash. Com `configDir`, a pasta da conta vai como
+ * argumento: o hook a repassa ao widget, que segue uma conta de cada vez.
+ */
+export const hookCommand = (scriptPath, configDir) =>
+  configDir ? `node "${slashes(scriptPath)}" "${slashes(configDir)}"` : `node "${slashes(scriptPath)}"`
 
 const isOurs = (h) => typeof h?.command === 'string' && h.command.includes(MARKER)
 
@@ -34,6 +42,16 @@ export function removeHooks(settings) {
 
 /** Diz se há algum hook nosso no settings (em qualquer caminho). */
 export const hasHooks = (settings) => JSON.stringify(removeHooks(settings)) !== JSON.stringify(settings)
+
+/** Os comandos dos nossos hooks, em todos os eventos (repetidos incluídos). */
+export function ourCommands(settings) {
+  const hooks = settings?.hooks
+  if (!hooks || typeof hooks !== 'object') return []
+  return Object.values(hooks)
+    .filter(Array.isArray)
+    .flatMap((groups) => groups.flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks.filter(isOurs) : [])))
+    .map((h) => h.command)
+}
 
 /** Põe o nosso hook em todos os eventos (trocando versões antigas). Não altera `settings`. */
 export function mergeHooks(settings, command) {
@@ -74,18 +92,22 @@ export function updateSettingsFile(file, transform) {
   return { changed: true, backup }
 }
 
-/** Onde o Claude Code guarda as configurações do usuário. */
-export const settingsPath = () => join(homedir(), '.claude', 'settings.json')
+/** A conta padrão do Claude Code: `CLAUDE_CONFIG_DIR`, se definida, ou `~/.claude`. */
+export const defaultConfigDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 
-function main(action) {
-  const file = settingsPath()
+/** O settings.json de uma conta (por padrão, a de `defaultConfigDir`). */
+export const settingsPath = (configDir = defaultConfigDir()) => join(configDir, 'settings.json')
+
+function main(action, dir) {
+  const configDir = dir || defaultConfigDir()
+  const file = settingsPath(configDir)
   const script = fileURLToPath(new URL('../hooks/buddy-hook.js', import.meta.url))
   if (action !== 'install' && action !== 'uninstall') {
-    console.error('uso: node scripts/hooks.mjs install|uninstall')
+    console.error('uso: node scripts/hooks.mjs install|uninstall [pasta da conta]')
     process.exit(1)
   }
   try {
-    const r = updateSettingsFile(file, action === 'install' ? (s) => mergeHooks(s, hookCommand(script)) : removeHooks)
+    const r = updateSettingsFile(file, action === 'install' ? (s) => mergeHooks(s, hookCommand(script, configDir)) : removeHooks)
     if (!r.changed) console.log(action === 'install' ? 'Os hooks já estavam instalados.' : 'Não havia hooks do Claude Buddy.')
     else {
       console.log(action === 'install' ? `Hooks instalados em ${file}` : `Hooks removidos de ${file}`)
@@ -98,4 +120,4 @@ function main(action) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv[2])
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv[2], process.argv[3])
