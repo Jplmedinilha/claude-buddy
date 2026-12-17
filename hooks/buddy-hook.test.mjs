@@ -78,8 +78,14 @@ describe('buddy-hook.js', () => {
 
   it('desiste em ~500 ms se o widget travar', async () => {
     const port = await listen(() => {}) // nunca responde
+    // Só abrir o node já pode levar mais de 1 s com a máquina ocupada (os testes rodam em paralelo): desconta esse tempo,
+    // medido na mesma hora, para medir só a espera do hook.
+    const boot = await new Promise((resolve) => {
+      const started = Date.now()
+      spawn(process.execPath, ['-e', '']).on('exit', () => resolve(Date.now() - started))
+    })
     const r = await runHook('{"hook_event_name":"Stop","session_id":"s"}', port)
     expect(r).toMatchObject({ code: 0, out: '' })
-    expect(r.ms).toBeLessThan(2000)
+    expect(r.ms - boot).toBeLessThan(1500)
   })
 })

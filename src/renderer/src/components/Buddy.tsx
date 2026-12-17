@@ -1,10 +1,15 @@
 import { useEffect, useRef } from 'react'
 import type { Rect } from '../../../shared/layout'
+import { restAnim } from '../../../shared/life'
 import type { MeetingState, MusicState } from '../../../shared/types'
+import { interactive } from '../interactive'
+import type { CrewVibe } from '../life'
 import { animationFor, poseAt, type AnimName } from '../sprites'
+import { CHEER_CYCLE_MS } from '../sprites/cheering'
+import { HEART_MS } from '../sprites/heart'
 import { ART, type Animation } from '../sprites/types'
 import { GearTrack, lookAt, paintLook } from '../sprites/paint'
-import { goalKey, type Goal } from '../stage'
+import { BODY_HALF, goalKey, type Goal } from '../stage'
 import { floorY, pathTo, pointAt, type Segment, type Spot } from '../world'
 
 /** Pixels CSS por pixel de arte (antes de arredondar para a densidade da tela). */
@@ -61,6 +66,52 @@ function leave(spot: Spot, flip: boolean, card: Rect): Step {
   return { from: here, to: here, hop: false, ms: (a.frameCount / a.fps) * 1000, end: spot, anim: 'standUp', flip }
 }
 
+/** Altura da área clicável, em pixels de arte (o corpo com o chapéu). */
+const POKE_H = 22
+/** 5 cliques em 3 s: fica tonto por 2 s. */
+const DIZZY_CLICKS = 5
+const DIZZY_WINDOW_MS = 3_000
+const DIZZY_MS = 2_000
+/** Onde ele dorme: na cadeira, com cerveja ou videogame na mão. */
+const NAPS_IN: readonly AnimName[] = ['idle', 'gaming', 'grab']
+
+/**
+ * O clique num boneco (com a reação ligada): pulinho com coração; 5 cliques em 3 s, tonto por 2 s. Quem chama o aviso
+ * ignora (o aviso continua até o Claude Code receber atenção). Devolve o que mudou no desenho.
+ */
+export class PokeTrack {
+  private clicks: number[] = []
+  bounceUntil = 0
+  heartUntil = 0
+  dizzyUntil = 0
+
+  /** Clicou em `t` com o boneco fazendo `anim`. `false` = ignorado. */
+  poke(t: number, anim: AnimName): boolean {
+    if (anim === 'waving') return false
+    this.clicks = [...this.clicks.filter((c) => t - c < DIZZY_WINDOW_MS), t]
+    if (this.clicks.length >= DIZZY_CLICKS) {
+      this.clicks = []
+      this.dizzyUntil = t + DIZZY_MS
+      return true
+    }
+    this.bounceUntil = t + CHEER_CYCLE_MS
+    this.heartUntil = t + HEART_MS
+    return true
+  }
+
+  /** Susto de quem acorda: um pulinho, sem coração. */
+  startle(t: number): void {
+    this.bounceUntil = t + CHEER_CYCLE_MS
+  }
+
+  /** O que desenhar no lugar da animação em `t` (ou `null`). */
+  override(t: number): AnimName | null {
+    if (t < this.dizzyUntil) return 'dizzy'
+    if (t < this.bounceUntil) return 'cheering'
+    return null
+  }
+}
+
 interface BuddyProps {
   goal: Goal
   /** Vem andando daqui até o objetivo na primeira vez (boneco que acabou de chegar). */
@@ -74,14 +125,49 @@ interface BuddyProps {
   card: Rect
   /** Chegou no objetivo (`goalKey`): o palco usa para começar a contar o tempo de uma cena. */
   onArrive: (key: string) => void
+  vibe: CrewVibe
+  /** Cochilando (o desenho só mostra na cadeira). */
+  asleep: boolean
+  /** Muda a cada susto (acordou com um evento): um pulinho. */
+  startle: number
+  /** Clicou dormindo: acorda (com o susto). */
+  onWake: () => void
 }
 
 /**
  * Um bonequinho. Posição e frame mudam a cada quadro, então vivem em variáveis do loop
  * (não em estado do React) e são aplicados direto no canvas. Quem decide para onde ele vai é o palco (`stage.ts`).
  */
-export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onArrive }: Readonly<BuddyProps>) {
+export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onArrive, vibe, asleep, startle, onWake }: Readonly<BuddyProps>) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const pokeRef = useRef<HTMLDivElement>(null)
+  const vibeRef = useRef(vibe)
+  const asleepRef = useRef(asleep)
+  const onWakeRef = useRef(onWake)
+  const track = useRef(new PokeTrack()).current
+  /** O que ele está desenhando agora e se está andando (para o clique). */
+  const nowRef = useRef<{ anim: AnimName; walking: boolean }>({ anim: goal.anim, walking: false })
+  const hovered = useRef(false)
+
+  useEffect(() => {
+    vibeRef.current = vibe
+    asleepRef.current = asleep
+    onWakeRef.current = onWake
+  }, [vibe, asleep, onWake])
+
+  // Acordou com um evento: o susto (pulinho) na hora.
+  const firstStartle = useRef(startle)
+  useEffect(() => {
+    if (startle !== firstStartle.current) track.startle(performance.now())
+  }, [startle, track])
+
+  // Sumiu com o mouse em cima: sem o `pointerleave`, a janela ficaria segurando o mouse.
+  useEffect(
+    () => () => {
+      if (hovered.current) window.buddy.setInteractive(false)
+    },
+    []
+  )
   const goalRef = useRef(goal)
   const forceMotionRef = useRef(forceMotion)
   const musicRef = useRef(music)
@@ -120,10 +206,17 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
     let animStart = performance.now()
     let drawnKey = ''
     let transform = ''
+    let pokeTransform = ''
     let raf = 0
+    let lastT = performance.now()
     const gear = new GearTrack()
 
     const tick = (t: number): void => {
+      const dt = Math.max(0, t - lastT)
+      lastT = t
+      // O pulinho (clique, susto) pausa a caminhada: ele pula onde está e depois segue.
+      const override = track.override(t)
+      if (override && segs.length > 0) segStart += dt
       // Trocou o tamanho do card (modo compacto): reaparece direto no lugar novo.
       if (cardRef.current !== card) {
         card = cardRef.current
@@ -152,6 +245,8 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
           cur = want
           segs = still() ? [] : pathTo(spot, cur.spot, card)
           if (segs.length > 0 && seated) segs = [leave(spot, prev.flip, card), ...segs]
+          // Comemorar ou alongar na frente da cadeira: levanta antes, no mesmo lugar.
+          else if (seated && !still() && (cur.anim === 'cheering' || cur.anim === 'stretching')) segs = [leave(spot, prev.flip, card)]
           if (segs.length === 0) spot = cur.spot
           segStart = t
         }
@@ -163,22 +258,53 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
 
       const seg = segs[0]
       const pos = seg ? pointAt(seg, Math.min(1, (t - segStart) / seg.ms)) : { x: spot.x, y: floorY(spot.floor, card) }
-      const name: AnimName = seg ? (seg.anim ?? 'walk') : cur.anim
+      const vibe = vibeRef.current
+      // Parado, o desenho troca a cerveja pelo videogame antes da hora (o palco só pede `idle` e `perched`).
+      let name: AnimName = seg ? (seg.anim ?? 'walk') : restAnim(cur.anim, vibe.minute, vibe.life)
       const flip = seg ? !!seg.flip : cur.flip
+      if (override) name = override
       if (name !== animName) {
         animName = name
         animStart = t
       }
+      const sleeping = asleepRef.current && !seg && !override && NAPS_IN.includes(name)
       // Numa cena a dois, o quadro vem do relógio de todos: os dois batem juntos. O timestamp do rAF pode ser
-      // anterior ao performance.now() do início: nunca negativo.
-      const pose = poseAt(name, !seg && cur.sync ? t : Math.max(0, t - animStart))
+      // anterior ao performance.now() do início: nunca negativo. Dormindo, fica parado no primeiro quadro (segurando).
+      const pose = sleeping
+        ? { name: name === 'grab' ? ('idle' as const) : name, frame: 0 }
+        : poseAt(name, !seg && cur.sync && !override ? t : Math.max(0, t - animStart))
       const anim = animationFor(pose.name)
+      nowRef.current = { anim: pose.name, walking: !!seg && !override }
 
       const next = placement(anim, pos.x, pos.y, css, flip)
       if (next !== transform) canvas.style.transform = transform = next
 
+      // A área clicável acompanha o corpo; andando, some (o mouse parado não pode ficar preso nela).
+      const area = pokeRef.current
+      if (area) {
+        const walking = !!seg && !override
+        const box = walking ? 'none' : `translate(${Math.round(pos.x - BODY_HALF * css)}px, ${Math.round(pos.y - POKE_H * css)}px)`
+        if (box !== pokeTransform) {
+          pokeTransform = box
+          area.style.display = walking ? 'none' : ''
+          if (!walking) area.style.transform = box
+          if (walking && hovered.current) {
+            hovered.current = false
+            window.buddy.setInteractive(false)
+          }
+        }
+      }
+
       const music = musicRef.current
-      const look = lookAt(pose.name, pose.frame, gear.pose(music, meetingRef.current, t), music, still(), t)
+      const look = lookAt(pose.name, pose.frame, gear.pose(music, meetingRef.current, t), music, still(), t, {
+        party: vibe.party,
+        mood: vibe.mood,
+        tired: vibe.tired.has(tint),
+        headlamp: vibe.headlamp && vibe.tired.has(tint),
+        asleep: sleeping,
+        heartUntil: track.heartUntil,
+        slot: tint
+      })
       if (look.key !== drawnKey) {
         drawnKey = look.key
         paintLook(ctx, px, anim, look, tint)
@@ -188,7 +314,33 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
 
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [tint])
+  }, [tint, track])
 
-  return <canvas ref={canvasRef} className="buddy" aria-hidden="true" />
+  const onPoke = (): void => {
+    const t = performance.now()
+    if (!track.poke(t, nowRef.current.anim)) return
+    if (asleepRef.current) onWakeRef.current()
+  }
+
+  return (
+    <>
+      <canvas ref={canvasRef} className="buddy" aria-hidden="true" />
+      {vibe.clickable ? (
+        <div
+          ref={pokeRef}
+          className="poke"
+          style={{ width: BODY_HALF * 2 * artUnit(), height: POKE_H * artUnit() }}
+          onClick={onPoke}
+          onPointerEnter={() => {
+            hovered.current = true
+            interactive.onPointerEnter()
+          }}
+          onPointerLeave={() => {
+            hovered.current = false
+            interactive.onPointerLeave()
+          }}
+        />
+      ) : null}
+    </>
+  )
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_LIFE } from './life'
+import { DEFAULT_WORKDAY } from './workday'
 import { BUDDY_LIMIT, clampBuddies, DEFAULT_MAX_BUDDIES, isSettingsAction, modeFlags, modeOf, parseSetting } from './prefs'
 
 describe('parseSetting', () => {
@@ -11,7 +13,9 @@ describe('parseSetting', () => {
     [{ key: 'maxBuddies', value: 6 }],
     [{ key: 'account', value: 'C:/Users/x/.claude' }],
     [{ key: 'clickThrough', value: false }],
-    [{ key: 'integration', value: true }]
+    [{ key: 'integration', value: true }],
+    [{ key: 'workday', value: DEFAULT_WORKDAY }],
+    [{ key: 'life', value: DEFAULT_LIFE }]
   ])('aceita %j', (raw) => {
     expect(parseSetting(raw)).toEqual(raw)
   })
@@ -27,6 +31,9 @@ describe('parseSetting', () => {
     [{ key: 'maxBuddies', value: BUDDY_LIMIT + 1 }],
     [{ key: 'maxBuddies', value: 2.5 }],
     [{ key: 'account', value: '' }],
+    [{ key: 'workday', value: { ...DEFAULT_WORKDAY, start: 1020, end: 480 } }],
+    [{ key: 'workday', value: { ...DEFAULT_WORKDAY, lunch: { enabled: true, start: 300, end: 360 } } }],
+    [{ key: 'life', value: { ...DEFAULT_LIFE, beerAt: -1 } }],
     [{ key: 'locked', value: 'yes' }],
     [{ key: 'taskbarRight', value: 10 }],
     [{ key: '__proto__', value: true }]

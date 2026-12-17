@@ -3,6 +3,9 @@ import { pillRight, ROOF_ART, slotX, stripLayout, type StripLayout } from '../..
 import { BUDDY_STATES, type BuddyState, type CrewMember } from '../../shared/types'
 import { ART } from './sprites/types'
 import { StripStage, type Home, type Side } from './strip'
+import { STRETCH_AFTER_MS, WORKER_CHEER_MS } from './stage'
+import { SHOW_MS } from '../../shared/workday'
+import { STRETCH_MS } from './sprites/stretching'
 
 /** Sorteio com semente (mulberry32): o mesmo teste sempre faz as mesmas escolhas. */
 function seeded(seed: number): () => number {
@@ -181,5 +184,57 @@ describe('StripStage: passeios', () => {
     s.setMotion(false)
     for (let t = 0; t < 900_000; t += 1_000) expect(s.tick(t)).toBe(false)
     expect(s.pose(0, 900_000)).toMatchObject({ x: slotX(l, 0), y: l.slotTop })
+  })
+})
+
+describe('StripStage: comemoração e alongamento', () => {
+  const L = LAYOUTS[0][1]
+  const anim = (s: StripStage, slot: number, t: number): string => s.pose(slot, t)!.anim
+
+  it('a mesma tabela do card: parado o show inteiro, trabalhando só 3 s (no finale, tudo), aviso nunca', () => {
+    const s = stageWith(L, ['idle', 'typing', 'waving'])
+    expect(s.celebrate('medium', 0)).toBe(true)
+    expect([0, 1, 2].map((i) => anim(s, i, 1_000))).toEqual(['cheering', 'cheering', 'waving'])
+    expect([0, 1, 2].map((i) => anim(s, i, WORKER_CHEER_MS))).toEqual(['cheering', 'typing', 'waving'])
+    expect(anim(s, 0, SHOW_MS.medium)).toBe('idle')
+    s.tick(SHOW_MS.medium)
+    s.celebrate('finale', SHOW_MS.medium)
+    expect(anim(s, 1, SHOW_MS.medium + 30_000)).toBe('cheering')
+  })
+
+  it('pula na frente da cadeira, sem sair do lugar', () => {
+    const s = stageWith(L, ['idle'])
+    const before = s.pose(0, 0)!
+    s.celebrate('small', 0)
+    expect(s.pose(0, 100)).toEqual({ ...before, anim: 'cheering' })
+  })
+
+  it('nenhum passeio começa durante a festa', () => {
+    const s = stageWith(L, ['idle', 'idle'], seeded(3))
+    s.celebrate('finale', 0)
+    for (let t = 0; t < SHOW_MS.finale; t += 500) {
+      expect(s.tick(t)).toBe(false)
+      expect([0, 1].map((i) => s.trip(i))).toEqual([null, null])
+    }
+  })
+
+  it('com movimento reduzido, não comemora', () => {
+    const s = stageWith(L, ['idle'])
+    s.setMotion(false)
+    expect(s.celebrate('finale', 0)).toBe(false)
+    expect(anim(s, 0, 10)).toBe('idle')
+  })
+
+  it('alonga depois de 1 h de trabalho, na frente da cadeira, e um evento cancela', () => {
+    const s = stageWith(L, ['typing'])
+    s.setLife({ stretch: true, beerTime: true })
+    s.setCrew(crew('idle'), STRETCH_AFTER_MS)
+    expect(s.pose(0, STRETCH_AFTER_MS + 10)).toMatchObject({ anim: 'stretching', chair: true })
+    expect(anim(s, 0, STRETCH_AFTER_MS + STRETCH_MS)).toBe('idle')
+    const c = stageWith(L, ['typing'])
+    c.setLife({ stretch: true, beerTime: true })
+    c.setCrew(crew('idle'), STRETCH_AFTER_MS)
+    c.setCrew(crew('reading'), STRETCH_AFTER_MS + 500)
+    expect(anim(c, 0, STRETCH_AFTER_MS + 600)).toBe('reading')
   })
 })

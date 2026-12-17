@@ -1,7 +1,7 @@
 import { ART, type Animation, type Frame } from './types'
 
 /** Cada caractere dos desenhos é um índice da paleta; '.' é transparente. */
-const KEYS = '.oOhHkwgGbesuUicCr'
+const KEYS = '.oOhHkwgGbesuUicCrpv'
 const COLORS = [
   'transparent',
   '#D97757', // o  laranja
@@ -20,7 +20,9 @@ const COLORS = [
   '#CFEAF4', // i  gelo / espuma / lente
   '#C69361', // c  papelão
   '#9C6B3F', // C  papelão, sombra e fita
-  '#E0483E' //  r  vermelho: LED da webcam (o mesmo da luz "no ar")
+  '#E0483E', // r  vermelho: LED da webcam (o mesmo da luz "no ar")
+  '#E86A92', // p  rosa: chapéu de festa, coração, fogos
+  '#9B6BD3' //  v  violeta: fogos
 ]
 
 /**
@@ -65,13 +67,24 @@ export function compose(...layers: Layer[]): Frame {
   return frame
 }
 
-/** Pinta uma camada direto no contexto, em qualquer posição (para enfeites por cima do frame). */
-export function paint(ctx: CanvasRenderingContext2D, { px, x, y }: Layer): void {
+/** A cor de um caractere da paleta (`o`/`O` no tom do boneco `tint`). Caractere desconhecido lança erro. */
+export function colorOfKey(key: string, tint = 0): string {
+  const idx = KEYS.indexOf(key)
+  if (idx < 0) throw new Error(`cor desconhecida '${key}' no sprite`)
+  return colorOf(idx, tint)
+}
+
+/**
+ * Pinta uma camada direto no contexto, em qualquer posição (para enfeites por cima do frame). `skip` deixa de fora os
+ * pixels que um objeto da animação cobre (a camada passa por trás dele).
+ */
+export function paint(ctx: CanvasRenderingContext2D, { px, x, y }: Layer, tint = 0, skip?: (x: number, y: number) => boolean): void {
   px.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
       const idx = KEYS.indexOf(row[c])
       if (idx <= 0) continue
-      ctx.fillStyle = COLORS[idx]
+      if (skip?.(x + c, y + r)) continue
+      ctx.fillStyle = colorOf(idx, tint)
       ctx.fillRect(x + c, y + r, 1, 1)
     }
   })

@@ -10,6 +10,7 @@ import {
   STALE_AFTER_MS,
   usageDetail,
   usageNotice,
+  workdayText,
   weekNowLabel,
   WEEK,
   withAccount
@@ -153,5 +154,18 @@ describe('em inglês', () => {
     const snap: UsageSnapshot = { status: 'auth', updatedAt: null, fiveHour: null, sevenDay: null }
     expect(usageNotice(snap, now, 'en')).toEqual({ kind: 'replace', title: 'Login expired', text: 'Open Claude Code to renew the login.' })
     expect(meetingLabel({ inMeeting: true, camera: true }, 'en')).toBe('In a Teams meeting · camera on')
+  })
+})
+
+describe('workdayText', () => {
+  it('os textos da barra do expediente nos dois idiomas', () => {
+    expect(workdayText({ kind: 'left', minutes: 135, end: 1020 })).toBe('faltam 2h15 · 17:00')
+    expect(workdayText({ kind: 'left', minutes: 135, end: 1020 }, 'en')).toBe('2h15 left · 17:00')
+    expect(workdayText({ kind: 'lunchIn', minutes: 25 })).toBe('almoço em 25 min')
+    expect(workdayText({ kind: 'lunch', until: 780 }, 'en')).toBe('lunch until 13:00')
+    expect(workdayText({ kind: 'done' })).toBe('hora de ir embora!')
+    expect(workdayText({ kind: 'overtime', minutes: 80, weekend: false })).toBe('hora extra · 1h20')
+    expect(workdayText({ kind: 'overtime', minutes: 130, weekend: true })).toBe('fim de semana · hora extra 2h10')
+    expect(workdayText({ kind: 'overtime', minutes: 130, weekend: true }, 'en')).toBe('weekend · overtime 2h10')
   })
 })

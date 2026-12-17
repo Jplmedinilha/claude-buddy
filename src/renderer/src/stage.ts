@@ -1,4 +1,6 @@
 import type { Rect } from '../../shared/layout'
+import { SHOW_MS, SHOW_RANK, type ShowLevel } from '../../shared/workday'
+import { STRETCH_MS } from './sprites/stretching'
 import { BUDDY_STATES, type BuddyState, type CrewMember } from '../../shared/types'
 import { ANIMATIONS, type AnimName } from './sprites'
 import { flippedRest, LEFT_RESERVE, placesFor, type Floor, type Places, type RestId, type Spot } from './world'
@@ -72,8 +74,19 @@ const union = (names: AnimName[]): Bounds =>
     right: 0
   })
 /** O espaço que qualquer trabalho ocupa: um ponto de trabalho fica reservado assim, troque a ferramenta que trocar. */
-const WORK_BOUNDS = union(BUDDY_STATES.filter((s) => s !== 'idle'))
-const SEATED_BOUNDS = union(['idle', 'grab', 'standUp'])
+const WORK_BOUNDS = union([...BUDDY_STATES.filter((s) => s !== 'idle'), 'cheering'])
+/** Quem descansa na cadeira também pode levantar ali para comemorar ou se alongar. */
+const SEATED_BOUNDS = union(['idle', 'grab', 'standUp', 'gaming', 'cheering', 'stretching'])
+const PERCH_BOUNDS = union(['perched', 'perchedGaming', 'perchedCheering', 'stretching'])
+
+/** Na comemoração de um marco pequeno, quem trabalha só pula nos primeiros segundos (o trabalho continua). */
+export const WORKER_CHEER_MS = 3_000
+/** Quem fica parado pelo menos isso e volta a trabalhar começa a contar a hora de trabalho de novo. */
+export const REST_RESET_MS = 10 * 60_000
+/** Trabalhando há pelo menos isso, ele se alonga antes de sentar. */
+export const STRETCH_AFTER_MS = 60 * 60_000
+/** O aviso e o tonto vencem a festa. */
+const NO_PARTY: readonly BuddyState[] = ['waving', 'dizzy']
 
 /** Trecho ocupado por `bounds` com a origem em `x` (em pixels de arte vezes `unit`). */
 export function spanAt(bounds: Bounds, spot: Spot, flip: boolean, unit: number): Span {
@@ -93,6 +106,24 @@ interface Member {
   desk: number | null
   /** Chegou depois do primeiro estado: entra andando pela direita. */
   enter: boolean
+  /** Trabalhando desde (para o alongamento): o início da sessão ou a volta depois de 10 min parado. `null` = zerado. */
+  activeSince: number | null
+  /** Parado desde. */
+  idleSince: number
+}
+
+/** Uma comemoração (marco do expediente ou reset da sessão). */
+interface Party {
+  level: ShowLevel
+  started: number
+  until: number
+}
+
+/** Um alongamento: vai até o lugar de descanso, alonga por `STRETCH_MS` depois de chegar e senta. */
+interface Stretch {
+  started: number
+  /** Quando acaba; `null` até chegar. */
+  until: number | null
 }
 
 interface Actor {
@@ -125,6 +156,14 @@ export interface StageOptions {
   rng?: () => number
 }
 
+/** O que a vida dos bonecos muda no palco. */
+export interface LifeOptions {
+  /** Alongar depois de 1 h de trabalho. */
+  stretch: boolean
+  /** Já passou da hora da cerveja: antes dela, nada de brinde (o toca-aqui fica no lugar). */
+  beerTime: boolean
+}
+
 const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 
 export class Stage {
@@ -135,6 +174,13 @@ export class Stage {
   /** Slot → quando saiu. Vai andando até a saída e some. */
   private readonly leaving = new Map<number, number>()
   private scene: Scene | null = null
+  private party: Party | null = null
+  /** Os pequenos já pararam de pular quem trabalha (passou `WORKER_CHEER_MS`). */
+  private workersDone = false
+  private readonly stretches = new Map<number, Stretch>()
+  private life: LifeOptions = { stretch: false, beerTime: true }
+  /** O último `now` recebido: a tabela de quem comemora depende dele. */
+  private clock = 0
   private motion = true
   private started = false
   private nextSceneAt = Infinity
@@ -176,16 +222,62 @@ export class Stage {
     this.version++
   }
 
-  /** Com movimento reduzido (e sem "Forçar animações"), nada de cenas nem de trocas de lugar. */
+  /** Com movimento reduzido (e sem "Forçar animações"), nada de cenas, trocas de lugar, comemorações nem alongamentos. */
   setMotion(motion: boolean, now: number): void {
     if (motion === this.motion) return
     this.motion = motion
-    if (!motion) this.endScene(now)
+    if (!motion) {
+      this.endScene(now)
+      this.party = null
+      this.stretches.clear()
+    }
     this.assign()
     this.version++
   }
 
+  /** Alongamento ligado ou não, e se já é hora da cerveja (antes dela, o brinde vira toca-aqui). */
+  setLife(life: LifeOptions): void {
+    if (life.stretch === this.life.stretch && life.beerTime === this.life.beerTime) return
+    this.life = { ...life }
+    if (!life.stretch && this.stretches.size > 0) {
+      this.stretches.clear()
+      this.version++
+    }
+  }
+
+  /**
+   * Comemoração: cada um onde está, sem andar (veja `goalOf`). Cancela a cena em andamento e nenhuma começa enquanto ela
+   * durar. Um show maior substitui o atual; um menor é ignorado. Com movimento reduzido, não acontece.
+   */
+  celebrate(level: ShowLevel, now: number, ms = SHOW_MS[level]): boolean {
+    this.clock = now
+    if (!this.motion) return false
+    if (this.party && now < this.party.until && SHOW_RANK[level] <= SHOW_RANK[this.party.level]) return false
+    this.endScene(now)
+    this.party = { level, started: now, until: now + ms }
+    this.workersDone = false
+    this.assign()
+    this.version++
+    return true
+  }
+
+  /** A comemoração em andamento, para os testes e o debug. */
+  get celebrating(): ShowLevel | null {
+    return this.party?.level ?? null
+  }
+
+  /** Painel de debug: o boneco `slot` se alonga agora (se estiver parado). */
+  stretchNow(slot: number, now: number): boolean {
+    this.clock = now
+    const m = this.members.get(slot)
+    if (!m || m.state !== 'idle' || !this.motion) return false
+    this.stretches.set(slot, { started: now, until: null })
+    this.version++
+    return true
+  }
+
   setCrew(crew: readonly CrewMember[], now: number): void {
+    this.clock = now
     const first = !this.started
     this.started = true
     const seen = new Set<number>()
@@ -196,16 +288,27 @@ export class Stage {
       this.leaving.delete(slot)
       const m = this.members.get(slot)
       if (!m) {
-        this.members.set(slot, { state, home: null, desk: null, enter: !first })
+        this.members.set(slot, { state, home: null, desk: null, enter: !first, activeSince: now, idleSince: now })
         continue
       }
-      if (m.state !== 'idle' && state === 'idle') finished.push(slot)
+      // Um evento no meio do alongamento o cancela: o trabalho vem antes.
+      if (state !== 'idle') this.stretches.delete(slot)
+      if (m.state === 'idle' && state !== 'idle' && (m.activeSince === null || now - m.idleSince >= REST_RESET_MS)) m.activeSince = now
+      if (m.state !== 'idle' && state === 'idle') {
+        m.idleSince = now
+        // Uma hora de trabalho: alonga uma vez antes de sentar, e a conta zera.
+        if (this.life.stretch && this.motion && m.activeSince !== null && now - m.activeSince >= STRETCH_AFTER_MS) {
+          this.stretches.set(slot, { started: now, until: null })
+          m.activeSince = null
+        } else finished.push(slot)
+      }
       if (m.state !== 'dizzy' && state === 'dizzy') dizzy.push(slot)
       m.state = state
     }
     for (const slot of [...this.members.keys()]) {
       if (seen.has(slot)) continue
       this.members.delete(slot)
+      this.stretches.delete(slot)
       this.leaving.set(slot, now)
     }
     if (first) {
@@ -213,8 +316,8 @@ export class Stage {
       this.nextShuffleAt = now + this.between(SHUFFLE_PAUSE_MS)
     }
     if (this.scene && !this.sceneValid(this.scene)) this.endScene(now)
-    // Antes de liberar o ponto de trabalho de quem terminou: o toca-aqui é lá mesmo.
-    if (!this.scene && this.lively()) {
+    // Antes de liberar o ponto de trabalho de quem terminou: o toca-aqui é lá mesmo. Na festa, nenhuma cena começa.
+    if (!this.scene && !this.party && this.lively()) {
       for (const slot of dizzy) if (this.startScene('pat', now, slot)) break
       for (const slot of finished) if (!this.scene && this.rng() < HIGH_FIVE_CHANCE) this.startScene('highFive', now, slot)
     }
@@ -224,7 +327,27 @@ export class Stage {
 
   /** Avança o relógio: fim de cena, troca de lugar, cena nova. Devolve se algo mudou. */
   tick(now: number): boolean {
+    this.clock = now
     let changed = false
+    for (const [slot, st] of this.stretches) {
+      if ((st.until !== null && now >= st.until) || now - st.started >= SCENE_TIMEOUT_MS) {
+        this.stretches.delete(slot)
+        changed = true
+      }
+    }
+    const party = this.party
+    if (party && now >= party.until) {
+      this.party = null
+      changed = true
+      // Fim do expediente: com dois parados, um brinde na hora (antes da cerveja, um toca-aqui).
+      if (party.level === 'finale' && this.lively() && this.free([]).length >= 2) {
+        this.endScene(now)
+        this.startScene(this.life.beerTime ? 'toast' : 'highFive', now)
+      }
+    } else if (party && party.level !== 'finale' && !this.workersDone && now - party.started >= WORKER_CHEER_MS) {
+      this.workersDone = true
+      changed = true
+    }
     for (const [slot, since] of this.leaving) {
       if (now - since < LEAVE_TIMEOUT_MS) continue
       this.leaving.delete(slot)
@@ -235,12 +358,13 @@ export class Stage {
       this.endScene(now)
       changed = true
     }
-    if (!this.scene && this.motion && this.members.size > 0) {
+    if (!this.scene && !this.party && this.motion && this.members.size > 0) {
       if (now >= this.nextShuffleAt) {
         this.nextShuffleAt = now + this.between(SHUFFLE_PAUSE_MS)
         changed = this.shuffle() || changed
       } else if (now >= this.nextSceneAt && this.lively()) {
-        const kinds = this.shuffled<SceneKind>(['help', 'hold', 'toast'])
+        // O brinde é de cerveja: de manhã (videogame), não.
+        const kinds = this.shuffled<SceneKind>(this.life.beerTime ? ['help', 'hold', 'toast'] : ['help', 'hold'])
         if (kinds.some((k) => this.startScene(k, now))) changed = true
         else this.nextSceneAt = now + RETRY_MS
       }
@@ -260,9 +384,15 @@ export class Stage {
       this.version++
       return
     }
+    this.clock = now
     const m = this.members.get(slot)
     if (!m) return
     m.enter = false
+    const st = this.stretches.get(slot)
+    if (st && st.until === null && key === goalKey(this.goalOf(slot, m))) {
+      st.until = now + STRETCH_MS
+      return
+    }
     const s = this.scene
     const actor = s?.actors.find((a) => a.slot === slot)
     if (!s || !actor || s.until !== null || !actor.goal || key !== goalKey(actor.goal)) return
@@ -275,6 +405,7 @@ export class Stage {
 
   /** Painel de debug: começa uma cena (se der) ou troca alguém de lugar agora. */
   play(what: Play, now: number): boolean {
+    this.clock = now
     let ok: boolean
     if (what === 'shuffle') ok = this.shuffle()
     else {
@@ -310,9 +441,28 @@ export class Stage {
   private goalOf(slot: number, m: Member): Goal {
     const actor = this.scene?.actors.find((a) => a.slot === slot)
     if (actor?.goal) return actor.goal
-    if (m.state !== 'idle' && m.desk !== null) return { spot: this.places.work[m.desk], anim: m.state, flip: false, sync: false }
+    const cheer = this.cheers(m)
+    if (m.state !== 'idle' && m.desk !== null) {
+      const spot = this.places.work[m.desk]
+      // No ponto de trabalho, os objetos do trabalho somem durante o pulo; todos pulam juntos.
+      return cheer ? { spot, anim: 'cheering', flip: false, sync: true } : { spot, anim: m.state, flip: false, sync: false }
+    }
     const home = m.home ?? 'chair'
-    return { spot: this.places.rest[home], anim: home === 'perch' ? 'perched' : 'idle', flip: flippedRest(home), sync: false }
+    const spot = this.places.rest[home]
+    const flip = flippedRest(home)
+    if (cheer) return { spot, anim: home === 'perch' ? 'perchedCheering' : 'cheering', flip, sync: true }
+    if (this.stretches.has(slot)) return { spot, anim: 'stretching', flip, sync: false }
+    return { spot, anim: home === 'perch' ? 'perched' : 'idle', flip, sync: false }
+  }
+
+  /**
+   * A tabela de quem comemora: parado, o show inteiro; trabalhando, só os 3 primeiros segundos (no `finale`, o show
+   * inteiro); com o aviso ou tonto, nunca. Quem está saindo nem é membro.
+   */
+  private cheers(m: Member): boolean {
+    const p = this.party
+    if (!p || this.clock >= p.until || NO_PARTY.includes(m.state)) return false
+    return m.state === 'idle' || p.level === 'finale' || this.clock - p.started < WORKER_CHEER_MS
   }
 
   /**
@@ -328,7 +478,7 @@ export class Stage {
   }
 
   private homeSpan(id: RestId): Span {
-    if (id === 'perch') return spanAt(ANIMATIONS.perched.bounds!, this.places.rest.perch, false, this.unit)
+    if (id === 'perch') return spanAt(PERCH_BOUNDS, this.places.rest.perch, false, this.unit)
     return spanAt(SEATED_BOUNDS, this.places.rest[id], flippedRest(id), this.unit)
   }
 

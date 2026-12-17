@@ -12,6 +12,7 @@ import {
   POLL_MS,
   readToken,
   USAGE_URL,
+  freshMemory,
   type FetchResult
 } from './usage'
 
@@ -82,11 +83,12 @@ describe('fetchUsage', () => {
   it('401 → auth', async () => {
     expect(await fetchUsage('tok', respond(401, {}))).toEqual({ kind: 'auth' })
   })
-  it('429 respeita Retry-After', async () => {
+  it('429 vira pausa pedida e respeita Retry-After', async () => {
     expect(await fetchUsage('tok', respond(429, {}, { 'Retry-After': '600' }))).toEqual({
-      kind: 'error',
+      kind: 'limited',
       retryAfterMs: 600_000
     })
+    expect(await fetchUsage('tok', respond(429, {}))).toEqual({ kind: 'limited' })
   })
   it.each([
     ['500', respond(500, {})],
@@ -186,6 +188,76 @@ describe('createUsagePoller', () => {
     answer(ok)
     await vi.advanceTimersByTimeAsync(POLL_MS)
     expect(snaps).toEqual([])
+  })
+
+  it('429: espera o Retry-After, e o "Atualizar agora" não fura a pausa', async () => {
+    const { snaps, fetchUsage, poller } = setup([{ kind: 'limited', retryAfterMs: 300_000 }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(snaps.at(-1)?.status).toBe('limited')
+    poller.refresh()
+    await vi.advanceTimersByTimeAsync(299_000)
+    expect(fetchUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    expect(snaps.at(-1)?.status).toBe('ok')
+    poller.stop()
+  })
+
+  describe('memória da conta (trocar de conta e voltar)', () => {
+    it('volta mostrando os números dela, sem consultar antes do combinado', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(1_000)
+      const memory = freshMemory()
+      const fetchUsage = vi.fn(async (_t: string) => ({ kind: 'ok', usage: parseUsage(API) }) as FetchResult)
+      const first = createUsagePoller({ onSnapshot: () => {}, readToken: () => 'tok', fetchUsage, memory })
+      await vi.advanceTimersByTimeAsync(0)
+      first.stop()
+      await vi.advanceTimersByTimeAsync(30_000)
+      const snaps: UsageSnapshot[] = []
+      const again = createUsagePoller({ onSnapshot: (s) => snaps.push(s), readToken: () => 'tok', fetchUsage, memory })
+      expect(snaps[0]).toMatchObject({ status: 'ok', updatedAt: 1_000 })
+      await vi.advanceTimersByTimeAsync(POLL_MS - 30_000 - 1)
+      expect(fetchUsage).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      again.stop()
+    })
+
+    it('a pausa do 429 continua valendo para o próximo poller da mesma conta', async () => {
+      vi.useFakeTimers()
+      const memory = freshMemory()
+      const results: FetchResult[] = [{ kind: 'limited', retryAfterMs: 300_000 }]
+      const fetchUsage = vi.fn(async (_t: string) => results.shift() ?? ({ kind: 'ok', usage: parseUsage(API) } as FetchResult))
+      createUsagePoller({ onSnapshot: () => {}, readToken: () => 'tok', fetchUsage, memory }).stop()
+      await vi.advanceTimersByTimeAsync(0)
+      const again = createUsagePoller({ onSnapshot: () => {}, readToken: () => 'tok', fetchUsage, memory })
+      again.refresh()
+      await vi.advanceTimersByTimeAsync(299_000)
+      expect(fetchUsage).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      again.stop()
+    })
+
+    it('a resposta que chega depois do stop() fica na memória da conta, sem ir para o card', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(5_000)
+      let answer: (r: FetchResult) => void = () => {}
+      const memory = freshMemory()
+      const snaps: UsageSnapshot[] = []
+      const poller = createUsagePoller({
+        onSnapshot: (s) => snaps.push(s),
+        readToken: () => 'tok',
+        fetchUsage: () => new Promise<FetchResult>((resolve) => (answer = resolve)),
+        memory
+      })
+      poller.stop()
+      answer({ kind: 'ok', usage: parseUsage(API) })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(snaps).toEqual([])
+      expect(memory.snap).toMatchObject({ status: 'ok', updatedAt: 5_000 })
+      expect(memory.nextAt).toBe(5_000 + POLL_MS)
+    })
   })
 
   it('para de consultar depois de stop()', async () => {

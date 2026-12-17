@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
+import type { Mood } from '../../../shared/mood'
 import type { BuddyState, MeetingState } from '../../../shared/types'
+import { SHOW_LEVELS, type ShowLevel } from '../../../shared/workday'
 import { ANIMATIONS, MOVES, type AnimName } from '../sprites'
 import type { Play } from '../stage'
 import { interactive } from '../interactive'
@@ -16,6 +18,19 @@ const PLAYS: [Play, string][] = [
   ['highFive', 'toca-aqui'],
   ['shuffle', 'trocar']
 ]
+
+/** O que o debug força na vida dos bonecos e no expediente. */
+export interface LifeDebug {
+  /** Somado ao horário do expediente (ms). */
+  offsetMs: number
+  /** Dia da semana forçado (0 = domingo). */
+  weekday: number | null
+  mood: Mood | null
+}
+
+const HOUR = 3_600_000
+const DAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+const MOODS: Mood[] = ['calm', 'sweat', 'panic']
 
 interface DebugPanelProps {
   /** Estado forçado do primeiro boneco. */
@@ -34,6 +49,14 @@ interface DebugPanelProps {
   onMeeting: (m: MeetingState | null) => void
   /** Até quantos bonecos dá para forçar (o máximo das configurações). */
   maxBuddies: number
+  life: LifeDebug
+  onLife: (l: LifeDebug) => void
+  onShow: (level: ShowLevel) => void
+  /** Comemoração do reset da sessão. */
+  onReset: () => void
+  /** Dormir e alongar agora (o primeiro boneco). */
+  onNap: () => void
+  onStretch: () => void
 }
 
 export function DebugPanel({
@@ -46,7 +69,13 @@ export function DebugPanel({
   onMusic,
   meeting,
   onMeeting,
-  maxBuddies
+  maxBuddies,
+  life,
+  onLife,
+  onShow,
+  onReset,
+  onNap,
+  onStretch
 }: Readonly<DebugPanelProps>) {
   const hovered = useRef(false)
 
@@ -106,6 +135,54 @@ export function DebugPanel({
       {PLAYS.map(([what, label]) => (
         <button key={what} type="button" onClick={() => onPlay(what)}>
           {label}
+        </button>
+      ))}
+      <span className="debug__break" />
+      {SHOW_LEVELS.map((level) => (
+        <button key={level} type="button" onClick={() => onShow(level)}>
+          {level}
+        </button>
+      ))}
+      <button type="button" onClick={onReset}>
+        reset da sessão
+      </button>
+      <button type="button" onClick={onNap}>
+        dormir agora
+      </button>
+      <button type="button" onClick={onStretch}>
+        alongar agora
+      </button>
+      <button type="button" onClick={() => window.buddy.showNews()}>
+        novidades
+      </button>
+      <span className="debug__break" />
+      <button type="button" onClick={() => onLife({ ...life, offsetMs: life.offsetMs - HOUR })}>
+        −1 h
+      </button>
+      <button type="button" aria-pressed={life.offsetMs === 0} onClick={() => onLife({ ...life, offsetMs: 0 })}>
+        {life.offsetMs === 0 ? 'hora real' : `${life.offsetMs > 0 ? '+' : ''}${Math.round(life.offsetMs / 60_000)} min`}
+      </button>
+      <button type="button" onClick={() => onLife({ ...life, offsetMs: life.offsetMs + 15 * 60_000 })}>
+        +15 min
+      </button>
+      <button type="button" onClick={() => onLife({ ...life, offsetMs: life.offsetMs + HOUR })}>
+        +1 h
+      </button>
+      <button type="button" aria-pressed={life.weekday === null} onClick={() => onLife({ ...life, weekday: null })}>
+        dia real
+      </button>
+      {DAYS.map((d, i) => (
+        <button key={d} type="button" aria-pressed={life.weekday === i} onClick={() => onLife({ ...life, weekday: i })}>
+          {d}
+        </button>
+      ))}
+      <span className="debug__break" />
+      <button type="button" aria-pressed={life.mood === null} onClick={() => onLife({ ...life, mood: null })}>
+        uso real
+      </button>
+      {MOODS.map((m) => (
+        <button key={m} type="button" aria-pressed={life.mood === m} onClick={() => onLife({ ...life, mood: m })}>
+          {m}
         </button>
       ))}
     </div>

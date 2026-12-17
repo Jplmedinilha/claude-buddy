@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isNewer,
   checkMessage,
   INITIAL_UPDATE,
   nextUpdate,
@@ -149,5 +150,20 @@ describe('em inglês', () => {
       message: 'Version 0.2.0 is available.',
       detail: 'Use "Download version 0.2.0" in the tray menu.'
     })
+  })
+})
+
+describe('isNewer', () => {
+  it('compara número a número (0.10.0 é mais nova que 0.5.0)', () => {
+    expect(isNewer('0.5.0', '0.4.0')).toBe(true)
+    expect(isNewer('0.10.0', '0.5.0')).toBe(true)
+    expect(isNewer('0.4.0', '0.5.0')).toBe(false)
+    expect(isNewer('1.0.0', '0.99.99')).toBe(true)
+    expect(isNewer('v0.5.1', '0.5.0')).toBe(true)
+  })
+  it('versão igual ou texto inválido = não', () => {
+    expect(isNewer('0.5.0', '0.5.0')).toBe(false)
+    expect(isNewer('abc', '0.5.0')).toBe(false)
+    expect(isNewer('0.5.0', '')).toBe(false)
   })
 })

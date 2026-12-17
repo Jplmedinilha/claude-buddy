@@ -7,20 +7,21 @@ Widget flutuante para Windows (Electron + React + TypeScript). Mostra o uso do p
 ```bash
 npm install            # não há node_modules no repo; o postinstall baixa o Electron
 npm run dev            # widget com recarga automática
-npm run dev:mock       # BUDDY_MOCK=1: uso inventado, até 3 sessões passando por todos os estados, liga/desliga a música e a reunião
+npm run dev:mock       # BUDDY_MOCK=1: uso inventado (sobe até o pânico e reseta), até 3 sessões passando por todos os estados,
+                       # liga/desliga a música e a reunião, expediente ligado com o relógio a 1 h por minuto
 npm test               # Vitest (pega *.test.ts e *.test.mjs)
 npx vitest run src/shared/sessions.test.ts   # um arquivo só
 npm run typecheck      # dois projetos TS: tsconfig.node.json e tsconfig.web.json
 npm run dist           # instalador NSIS + portátil em dist/ (só Windows, sem publicar)
 ```
 
-Para lançar uma versão: suba o `version` do `package.json`, faça commit, `git tag vX.Y.Z` e `git push --tags`. O workflow `.github/workflows/release.yml` confere que a tag bate com o `package.json`, roda typecheck e testes e cria o release como **rascunho**. Ele só chega aos usuários quando alguém publica o rascunho à mão.
+Para lançar uma versão: escreva `release-notes/X.Y.Z.en.md` e `.pt.md`, suba o `version` do `package.json`, faça commit, `git tag vX.Y.Z` e `git push --tags`. O workflow `.github/workflows/release.yml` confere que a tag bate com o `package.json`, roda typecheck e testes e cria o release como **rascunho**. Ele só chega aos usuários quando alguém publica o rascunho à mão.
 
 Antes de dar uma tarefa por concluída, rode `npm run typecheck` e `npm test`.
 
 - `.npmrc` usa `legacy-peer-deps=true` porque o npm 10.9 trava nos peers opcionais do Vitest 5. Não tire.
 - Rode o Vitest com a letra do drive em maiúscula (`D:\Projects\…`). Com o diretório atual em `d:` minúsculo (comum no Git Bash e no VS Code), o worker carrega o Vitest por `file:///d:/` e o teste por `file:///D:/`. O Node trata os dois como módulos diferentes e todo arquivo falha com `Cannot read properties of undefined (reading 'config')`. No Git Bash, `cd D:/Projects/claude-buddy` resolve.
-- O painel de debug abre com `Ctrl+Shift+D` (só no modo normal: na faixa da barra de tarefas não cabe). Força o estado do primeiro bonequinho, a quantidade de bonecos, a música e a reunião (com e sem câmera), e dispara cada cena a dois na hora.
+- O painel de debug abre com `Ctrl+Shift+D` (só no modo normal: na faixa da barra de tarefas não cabe). Força o estado do primeiro bonequinho, a quantidade de bonecos, a música e a reunião (com e sem câmera), e dispara cada cena a dois na hora. Também dispara cada show de fogos e o reset da sessão, força horário, dia da semana e humor do uso, faz o primeiro boneco dormir ou alongar e abre as novidades.
 
 ## Arquitetura
 
@@ -105,13 +106,26 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 - Cada pasta de configuração (`~/.claude`, `~/.claude-*` com `.credentials.json`, mais as de `extraAccounts`) é uma conta. As regras puras ficam em `shared/accounts.ts`, e a leitura do disco em `main/accounts.ts`.
 - **Uma conta ativa por vez.** Trocar para o poller, manda `loading` e cria outro, e zera o `SessionTracker`. O poller descarta a resposta que chega depois do `stop()`.
+- **Memória por conta (`PollMemory`, em `main/usage.ts`):** o último snapshot, as falhas, a próxima consulta e a pausa do 429. Voltar a uma conta mostra os números dela na hora e não consulta antes da hora combinada. O endpoint de uso responde 429 depois de poucas consultas seguidas (`retry-after` de minutos): sem essa memória, trocar de conta várias vezes deixava o widget em "Sem conexão". O 429 vira o status `limited` ("Muitas consultas"), e o "Atualizar agora" respeita a pausa.
 - **O nome vai grudado nos números:** `UsageSnapshot.account` sai do mesmo `onSnapshot` do poller daquela conta, então o card nunca mostra os números de uma conta com o nome de outra. Com uma conta só, o campo não vai.
 - **Filtro por conta:** cada `settings.json` recebe o comando do hook com a pasta da conta (`node "<hook>" "<pasta>"`), e o hook a repassa em `config_dir`. O main ignora eventos de outra conta (`isFromAccount`). Evento sem `config_dir` (hook antigo) conta como `~/.claude`. Caminhos comparam com `sameDir`: sem diferença de maiúsculas, `\` igual a `/`, sem barra no fim.
 - **Bandeja montada a cada abertura** (`popUpContextMenu` no clique direito): a lista de contas e o estado da integração sempre atuais. A integração só conta como instalada numa conta se o comando leva a pasta dela (`commandDir`).
 - O main procura contas a cada 30 s e a cada abertura do menu. Conta que aparece com a integração ligada em todas as outras ganha o hook. A pasta salva que sumiu não apaga a preferência.
 
+### Expediente e vida dos bonecos
+
+- **Regras puras em `shared/`:** `workday.ts` (horário, fases, marcos dos fogos, hora extra, textos da barra), `life.ts` (`BuddyLife`, `restAnim`, sexta-feira, lanterna), `mood.ts` (suor, pânico, reset da sessão) e `clock.ts` (o relógio acelerado do mock e os deslocamentos do debug). As preferências `workday` e `life` são objetos inteiros validados por `parseWorkday`/`parseLife`.
+- **Leveza:** nada de `requestAnimationFrame` contínuo novo (os fogos só existem durante um show) nem timer mais rápido que o relógio de 30 s do `App`. Os marcos usam um `setTimeout` exato para o próximo; o cochilo, um por boneco parado. Sem `shadowBlur`, `filter` ou `globalCompositeOperation`.
+- **O palco só pede `idle` e `perched`.** O videogame antes da hora da cerveja é troca do desenho (`restAnim` no `Buddy` e no `StripBuddy`), não do palco.
+- **`celebrate(level, now)`** nos dois palcos (`Stage` e `StripStage`): cada um comemora onde está, pela tabela de `cheers` (parado o show inteiro, trabalhando só 3 s fora do `finale`, `waving`/`dizzy` nunca). Cancela as cenas e bloqueia as novas enquanto dura. O mesmo `celebrate` serve ao reset da sessão.
+- **Alongamento:** decidido no palco, na passagem para parado depois de 1 h ativo (`STRETCH_AFTER_MS`). Um evento cancela.
+- **Camadas da vida** (`Vibe` em `sprites/paint.ts`): olhos fechados, olheiras, bocejo, suor, chapéu de festa, lanterna, "z" e coração. Ficam no `look.key` (o cache do desenho continua valendo) e são posicionadas por `head(frame)`. `layers.test.ts` confere que cabem em 32×32 em todo quadro de `ANIMATIONS`.
+- **Fogos:** `fireworks.ts` é a simulação pura (teto de partículas por show, testado); `components/Fireworks.tsx` monta só durante o show. Nunca no modo barra de tarefas, em reunião ou com movimento reduzido.
+- **Notas da versão:** `release-notes/<versão>.<en|pt>.md`, markdown simples (`## `, `- `, `**negrito**`). O teste `src/main/releaseNotes.test.ts` exige as duas da versão do `package.json`, e o `release.yml` as usa no texto do release. O app as embute (`import.meta.glob`) e mostra na tela de configurações, sem rede.
+
 ## Onde mexer ao adicionar algo
 
+- **Nova animação que não vem do Claude Code** (comemorar, alongar, videogame): em `MOVES` (`LIFE_MOVES` em `sprites/index.ts`), não em `BUDDY_STATES`. Se ele pula ou se mexe sozinho, entra em `NO_GROOVE` (`sprites/music.ts`). Se ela acontece num lugar de descanso, una os `bounds` em `SEATED_BOUNDS`/`PERCH_BOUNDS` (`stage.ts`).
 - **Novo estado do bonequinho:**
   1. `BUDDY_STATES` em `shared/types.ts`.
   2. O sprite em `sprites/<estado>.ts`, registrado em `ANIMATIONS` (`sprites/index.ts`).

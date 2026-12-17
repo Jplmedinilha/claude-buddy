@@ -1,4 +1,15 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import type { BuddyLife } from '../../../shared/life'
+import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
+import {
+  formatMinute,
+  milestones,
+  parseMinute,
+  workdayError,
+  type Minute,
+  type Workday,
+  type WorkdayError
+} from '../../../shared/workday'
 import { FLAG_SIZE, flagPixels } from '../../../shared/flags'
 import { LANG_NAMES, LANGS, LOCALE, strings, type Lang, type Strings } from '../../../shared/i18n'
 import {
@@ -126,8 +137,238 @@ const INTEGRATION_LABEL = (t: Strings): Record<SettingsView['integration'], stri
   none: t.integrationNone
 })
 
+/** Um horário (`<input type="time">` de minuto em minuto). Apagado ou inválido, avisa com `null`. */
+function TimeInput({
+  label,
+  value,
+  disabled,
+  invalid,
+  onChange
+}: Readonly<{ label: string; value: Minute; disabled?: boolean; invalid?: boolean; onChange: (m: Minute | null) => void }>) {
+  return (
+    <input
+      type="time"
+      step={60}
+      className="time"
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      value={formatMinute(value)}
+      disabled={disabled}
+      onChange={(e) => onChange(parseMinute(e.target.value))}
+    />
+  )
+}
+
+/** Segunda a domingo, como no calendário daqui; o `getDay()` começa no domingo. */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]
+
+/**
+ * O grupo do expediente. Os campos dependem uns dos outros (saída depois da entrada, almoço dentro do expediente): a tela
+ * guarda um rascunho, mostra o erro embaixo do campo e só manda o expediente inteiro quando ele é válido.
+ */
+function WorkdaySection({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+  const [draft, setDraft] = useState<Workday>(view.workday)
+  const [badTime, setBadTime] = useState(false)
+  const saved = JSON.stringify(view.workday)
+  // O main mandou outro expediente (mudou e voltou): a tela acompanha.
+  useEffect(() => {
+    setDraft(JSON.parse(saved) as Workday)
+    setBadTime(false)
+  }, [saved])
+
+  const error: WorkdayError | null = badTime ? 'type' : workdayError(draft)
+  const change = (next: Workday): void => {
+    setDraft(next)
+    setBadTime(false)
+    if (!workdayError(next)) set({ key: 'workday', value: next })
+  }
+  const time = (apply: (m: Minute) => Workday) => (m: Minute | null) => {
+    if (m === null) setBadTime(true)
+    else change(apply(m))
+  }
+  const off = !draft.enabled
+  const marks = milestones({ ...draft, enabled: true })
+  const errorText = error ? <p className="field-error" role="alert">{t.workdayErrors[error]}</p> : null
+  const lunchError = error === 'lunch'
+
+  return (
+    <Section title={t.secWorkday}>
+      <Toggle label={t.workdayShow} hint={t.workdayHint} checked={draft.enabled} onChange={(enabled) => change({ ...draft, enabled })} />
+      <fieldset className="group" disabled={off}>
+        <Row label={t.workStart}>
+          <div className="inline">
+            <TimeInput label={t.workStart} value={draft.start} invalid={error === 'order'} onChange={time((start) => ({ ...draft, start }))} />
+            <span className="srow__label">{t.workEnd}</span>
+            <TimeInput label={t.workEnd} value={draft.end} invalid={error === 'order'} onChange={time((end) => ({ ...draft, end }))} />
+          </div>
+        </Row>
+        {error && !lunchError ? errorText : null}
+        <Row label={t.workDays}>
+          <div className="days" role="group" aria-label={t.workDays}>
+            {WEEK_ORDER.map((d) => {
+              const on = draft.days.includes(d)
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  className="day"
+                  aria-pressed={on}
+                  aria-label={t.dayNames[d]}
+                  title={t.dayNames[d]}
+                  onClick={() => change({ ...draft, days: on ? draft.days.filter((x) => x !== d) : [...draft.days, d].sort((a, b) => a - b) })}
+                >
+                  {t.dayLetters[d]}
+                </button>
+              )
+            })}
+          </div>
+        </Row>
+        <Row label={t.lunch}>
+          <div className="inline">
+            <TimeInput
+              label={`${t.lunch}: ${t.lunchStart}`}
+              value={draft.lunch.start}
+              disabled={!draft.lunch.enabled}
+              invalid={lunchError}
+              onChange={time((start) => ({ ...draft, lunch: { ...draft.lunch, start } }))}
+            />
+            <span className="srow__hint">–</span>
+            <TimeInput
+              label={`${t.lunch}: ${t.lunchEnd}`}
+              value={draft.lunch.end}
+              disabled={!draft.lunch.enabled}
+              invalid={lunchError}
+              onChange={time((end) => ({ ...draft, lunch: { ...draft.lunch, end } }))}
+            />
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              aria-label={t.lunch}
+              checked={draft.lunch.enabled}
+              onChange={(e) => change({ ...draft, lunch: { ...draft.lunch, enabled: e.target.checked } })}
+            />
+          </div>
+        </Row>
+        {lunchError ? errorText : null}
+        <Toggle label={t.fireworks} checked={draft.fireworks} onChange={(fireworks) => change({ ...draft, fireworks })} />
+        <Toggle label={t.celebrate} checked={draft.celebrate} onChange={(celebrate) => change({ ...draft, celebrate })} />
+        {draft.fireworks || draft.celebrate ? (
+          <Row label={t.timeList(marks.map((m) => formatMinute(m.at)))} hint={view.taskbar ? t.previewShowStrip : undefined}>
+            <button type="button" className="btn" disabled={!!error} onClick={() => window.buddy.settingsAction('previewShow')}>
+              {t.previewShow}
+            </button>
+          </Row>
+        ) : null}
+        <Toggle label={t.overtime} hint={t.overtimeHint} checked={draft.overtime} onChange={(overtime) => change({ ...draft, overtime })} />
+      </fieldset>
+    </Section>
+  )
+}
+
+/** Os itens novos do grupo "Bonecos": videogame e cerveja, chapéu, suor, festa, cochilo, alongamento e clique. */
+function LifeRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+  const { life } = view
+  const put = (patch: Partial<BuddyLife>): void => set({ key: 'life', value: { ...life, ...patch } })
+  const toggle = (key: Exclude<keyof BuddyLife, 'beerAt'>, label: string, hint?: string) => (
+    <Toggle label={label} hint={hint} checked={life[key]} onChange={(on) => put({ [key]: on } as Partial<BuddyLife>)} />
+  )
+  return (
+    <>
+      <Row label={t.games}>
+        <div className="inline">
+          <TimeInput label={t.gamesTime} value={life.beerAt} disabled={!life.games} onChange={(m) => m !== null && put({ beerAt: m })} />
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            aria-label={t.games}
+            checked={life.games}
+            onChange={(e) => put({ games: e.target.checked })}
+          />
+        </div>
+      </Row>
+      {toggle('fridayHat', t.fridayHat)}
+      {toggle('sweat', t.sweat)}
+      {toggle('resetParty', t.resetParty)}
+      {toggle('nap', t.nap, t.napHint)}
+      {toggle('stretch', t.stretch)}
+      {toggle('poke', t.poke, view.clickThrough ? `⚠ ${t.pokeHint}` : t.pokeHint)}
+    </>
+  )
+}
+
+/** As notas desta versão, embutidas no app (nada é baixado). */
+const NOTE_FILES = import.meta.glob<string>('../../../../release-notes/*.md', { query: '?raw', import: 'default', eager: true })
+
+function Spans({ text }: Readonly<{ text: string }>) {
+  return (
+    <>
+      {spansOf(text).map((s, i) => (s.bold ? <strong key={i}>{s.text}</strong> : <span key={i}>{s.text}</span>))}
+    </>
+  )
+}
+
+/** Os blocos das notas como elementos (nunca HTML cru): títulos, listas e parágrafos. */
+function Notes({ blocks }: Readonly<{ blocks: NoteBlock[] }>) {
+  const out: ReactNode[] = []
+  let items: NoteBlock[] = []
+  const flush = (): void => {
+    if (items.length === 0) return
+    out.push(
+      <ul key={`ul${out.length}`}>
+        {items.map((b, i) => (
+          <li key={i}>
+            <Spans text={b.text} />
+          </li>
+        ))}
+      </ul>
+    )
+    items = []
+  }
+  for (const b of blocks) {
+    if (b.kind === 'item') {
+      items.push(b)
+      continue
+    }
+    flush()
+    out.push(
+      b.kind === 'heading' ? (
+        <h3 key={out.length}>
+          <Spans text={b.text} />
+        </h3>
+      ) : (
+        <p key={out.length}>
+          <Spans text={b.text} />
+        </p>
+      )
+    )
+  }
+  flush()
+  return <>{out}</>
+}
+
+/** "Novidades da X.Y.Z", destacada na primeira abertura depois de atualizar. */
+function News({ view, t, highlight }: Readonly<{ view: SettingsView; t: Strings; highlight: boolean }>) {
+  const ref = useRef<HTMLDivElement>(null)
+  const blocks = notesFor(NOTE_FILES, view.version, view.lang)
+  useEffect(() => {
+    if (highlight) ref.current?.scrollIntoView({ block: 'start' })
+  }, [highlight])
+  if (blocks.length === 0) return null
+  return (
+    <div ref={ref} className={highlight ? 'news news--new' : 'news'}>
+      <h3 className="news__title">{t.news(view.version)}</h3>
+      <Notes blocks={blocks} />
+      <button type="button" className="link" onClick={() => window.buddy.settingsAction('openReleases')}>
+        {t.allVersions}
+      </button>
+    </div>
+  )
+}
+
 /** A seção de versões: a preferência, o "Procurar agora" com o resultado na própria tela, e instalar ou baixar. */
-function Updates({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+function Updates({ view, t, highlight }: Readonly<{ view: SettingsView; t: Strings; highlight: boolean }>) {
   const [result, setResult] = useState<{ message: string; detail?: string; error: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const { updates } = view
@@ -177,6 +418,7 @@ function Updates({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
       {updates.packaged ? (
         <Toggle label={t.checkUpdates} checked={updates.enabled} onChange={(v) => set({ key: 'checkUpdates', value: v })} />
       ) : null}
+      <News view={view} t={t} highlight={highlight} />
     </Section>
   )
 }
@@ -187,11 +429,16 @@ const setBool = (key: BoolKey) => (value: boolean) => set({ key, value })
 /** A tela de configurações (\`#settings\`): mostra o que o main manda e pede cada mudança a ele. */
 export function SettingsApp() {
   const [view, setView] = useState<SettingsView | null>(null)
+  /** Abriu depois de atualizar: as novidades ficam destacadas enquanto esta janela estiver aberta. */
+  const [highlight, setHighlight] = useState(false)
   const accountId = useId()
   const maxId = useId()
 
   useEffect(() => {
-    const off = window.buddy.onSettings(setView)
+    const off = window.buddy.onSettings((v) => {
+      setView(v)
+      if (v.newsHighlight) setHighlight(true)
+    })
     window.buddy.settingsReady()
     return off
   }, [])
@@ -288,7 +535,10 @@ export function SettingsApp() {
         <Toggle label={t.forceMotion} hint={t.forceMotionHint} checked={view.forceMotion} onChange={setBool('forceMotion')} />
         <Toggle label={t.music} hint={t.musicHint} checked={view.music} onChange={setBool('music')} />
         <Toggle label={t.meeting} hint={t.meetingHint} checked={view.meeting} onChange={setBool('meeting')} />
+        <LifeRows view={view} t={t} />
       </Section>
+
+      <WorkdaySection view={view} t={t} />
 
       <Section title={t.secAccount}>
         <Row label={t.account} htmlFor={accountId}>
@@ -322,7 +572,7 @@ export function SettingsApp() {
         />
       </Section>
 
-      <Updates view={view} t={t} />
+      <Updates view={view} t={t} highlight={highlight} />
     </main>
   )
 }

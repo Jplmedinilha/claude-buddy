@@ -174,3 +174,55 @@ button, select, input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .switch, .switch::after { transition: none; }
 }
+
+/* ---------- expediente ---------- */
+
+/* O grupo desabilitado (expediente desligado) continua visível, apagado. */
+.group { display: contents; border: 0; padding: 0; margin: 0; min-width: 0; }
+.group:disabled .srow { opacity: 0.5; }
+.group > * + * { border-top: 1px solid var(--line); }
+.section__body > * + .group > :first-child { border-top: 1px solid var(--line); }
+
+.time {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color-scheme: inherit;
+}
+.time[aria-invalid='true'] { border-color: var(--danger); }
+.time:disabled { opacity: 0.5; }
+
+.days { display: inline-flex; gap: 4px; }
+.day {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--page);
+  color: var(--muted);
+  cursor: pointer;
+}
+.day[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #fff; }
+
+.field-error { padding: 0 14px 10px; color: var(--danger); font-size: 12px; }
+.group > .field-error { border-top: 0; }
+
+/* ---------- novidades ---------- */
+
+.news { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+.news--new { box-shadow: inset 3px 0 0 var(--accent); background: var(--hover); }
+.news__title { font-size: 13px; font-weight: 600; }
+.news h3:not(.news__title) { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.news ul { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; }
+.news p { color: var(--muted); }
+.link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.link:hover { text-decoration: underline; }

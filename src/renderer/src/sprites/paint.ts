@@ -1,10 +1,17 @@
-// Desenho de um quadro do boneco com o que vai por cima (fone ou headset, dança, notinha). Usado pelo boneco do palco
-// (`Buddy`) e pelos da faixa da barra de tarefas (`TaskbarStrip`).
+// Desenho de um quadro do boneco com o que vai por cima (fone ou headset, dança, notinha, chapéu de festa, suor, cansaço,
+// cochilo, coração). Usado pelo boneco do palco (`Buddy`) e pelos da faixa da barra de tarefas (`TaskbarStrip`).
 import { overlayFor } from '../../../shared/meeting'
+import type { Mood } from '../../../shared/mood'
 import type { MeetingState, MusicState } from '../../../shared/types'
 import type { AnimName } from '.'
+import { paint, type Layer } from './draw'
 import { drawHeadset, gearFor, gearPose, type Gear } from './headset'
+import { heart } from './heart'
 import { drawMusic, grooveOffset, NO_GROOVE, noteAt, type PhonesPose } from './music'
+import { closedEyes, zzz, zzzFrame } from './nap'
+import { partyHat } from './party'
+import { panicShake, sweatDrops, sweatFrame } from './sweat'
+import { eyeBags, headlamp, yawnMouth, yawning } from './tired'
 import type { Animation } from './types'
 
 /** O acessório na cabeça e em que ponto da troca ele está. */
@@ -30,22 +37,110 @@ export class GearTrack {
   }
 }
 
+/** O que a vida do boneco põe por cima do quadro agora (veja `lookAt`). */
+export interface Vibe {
+  /** Chapéu de festa (sexta-feira). */
+  party: boolean
+  /** Suor e pânico pelo uso (já `calm` com o suor desligado). */
+  mood: Mood
+  /** Hora extra com evento nos últimos 10 min: olheiras e bocejo. */
+  tired: boolean
+  /** Hora extra de noite (19h às 6h): lanterna na fita do chapéu. */
+  headlamp: boolean
+  /** Dormindo na cadeira: olhos fechados e "z". */
+  asleep: boolean
+  /** Até quando (`t` do rAF) o coração do clique aparece. */
+  heartUntil: number
+  /** O slot: a fase do bocejo (eles não bocejam juntos). */
+  slot: number
+}
+
+export const NO_VIBE: Vibe = { party: false, mood: 'calm', tired: false, headlamp: false, asleep: false, heartUntil: 0, slot: 0 }
+
+/** Onde ele não boceja: o aviso e o tonto ficam claros, e andando, pulando ou se alongando a boca está ocupada. */
+const NO_YAWN: readonly AnimName[] = ['waving', 'dizzy', 'walk', 'standUp', 'grab', 'cheering', 'perchedCheering', 'stretching']
+
+/** As camadas da vida que valem neste quadro (cada uma anima a no máximo 4 fps). */
+interface Extras {
+  party: boolean
+  sweat: number | null
+  panic: boolean
+  bags: boolean
+  yawn: boolean
+  lamp: boolean
+  asleep: boolean
+  z: number | null
+  heart: boolean
+}
+
 /** Tudo o que muda o desenho de um quadro. `key` muda junto: só redesenha quando ela muda. */
 export interface Look {
   frame: number
   gear: GearPose
   groove: { dx: number; dy: number }
   note: { x: number; y: number } | null
+  extras: Extras
   key: string
 }
 
-/** Como o boneco aparece em `t`. Só dança com o fone de música: em reunião (ou trocando um pelo outro) fica parado. */
-export function lookAt(name: AnimName, frame: number, gear: GearPose, music: MusicState | null, still: boolean, t: number): Look {
+/**
+ * Como o boneco aparece em `t`. Só dança com o fone de música: em reunião (ou trocando um pelo outro) fica parado. As
+ * camadas da vida (`vibe`) mudam no máximo 4 vezes por segundo, então a `key` (e o redesenho) acompanha esse ritmo.
+ */
+export function lookAt(
+  name: AnimName,
+  frame: number,
+  gear: GearPose,
+  music: MusicState | null,
+  still: boolean,
+  t: number,
+  vibe: Vibe = NO_VIBE
+): Look {
   const grooving = gear.gear === 'phones' && !!music?.playing && !still && !NO_GROOVE.includes(name)
-  const groove = grooving ? grooveOffset(t) : { dx: 0, dy: 0 }
+  // Cópia: o balanço vem de uma tabela fixa, e o tremor se soma a ele.
+  const groove = grooving ? { ...grooveOffset(t) } : { dx: 0, dy: 0 }
   const note = grooving ? noteAt(t) : null
-  const key = `${name}:${frame}:${gear.gear}:${gear.pose}:${groove.dx},${groove.dy}:${note?.x},${note?.y}`
-  return { frame, gear, groove, note, key }
+  const sweating = vibe.mood !== 'calm'
+  const panic = vibe.mood === 'panic'
+  // O tremor do pânico se soma ao balanço da música (sem tremor com movimento reduzido).
+  if (panic && !still) groove.dx += panicShake(t)
+  const extras: Extras = {
+    party: vibe.party,
+    sweat: sweating ? (still ? 0 : sweatFrame(t)) : null,
+    panic,
+    bags: vibe.tired,
+    yawn: vibe.tired && !vibe.asleep && !still && !NO_YAWN.includes(name) && yawning(t, vibe.slot),
+    lamp: vibe.headlamp,
+    asleep: vibe.asleep,
+    z: vibe.asleep && !still ? zzzFrame(t) : null,
+    heart: t < vibe.heartUntil
+  }
+  const e = extras
+  const key =
+    `${name}:${frame}:${gear.gear}:${gear.pose}:${groove.dx},${groove.dy}:${note?.x},${note?.y}` +
+    `:${+e.party}${e.sweat ?? '-'}${+e.panic}${+e.bags}${+e.yawn}${+e.lamp}${+e.asleep}${e.z ?? '-'}${+e.heart}`
+  return { frame, gear, groove, note, extras, key }
+}
+
+/** As camadas da vida de um quadro, na ordem do desenho, separadas pelo que fica embaixo e em cima do fone/headset. */
+export function vibeLayers(
+  head: { x: number; y: number },
+  e: Extras
+): { eyes: Layer[]; face: Layer[]; top: Layer[]; above: Layer[] } {
+  // Os olhos fechados cobrem os óculos (que `covers` trataria como objeto): vão sem passar por trás de nada. Ele só
+  // dorme na cadeira, onde nada fica na frente do rosto.
+  const eyes: Layer[] = e.asleep ? [closedEyes(head)] : []
+  const face: Layer[] = []
+  if (e.bags) face.push(...eyeBags(head))
+  if (e.yawn) face.push(yawnMouth(head))
+  if (e.sweat !== null) face.push(...sweatDrops(head, e.sweat, e.panic))
+  const top: Layer[] = []
+  if (e.lamp) top.push(headlamp(head))
+  if (e.party) top.push(partyHat(head))
+  const above: Layer[] = []
+  if (e.z !== null) above.push(zzz(head, e.z))
+  if (e.heart) above.push(heart(head, e.party))
+  return { eyes, face, top, above }
 }
 
 /**
@@ -71,6 +166,13 @@ export function paintLook(
   anim.draw(ctx, look.frame, tint)
   const head = anim.head?.(look.frame) ?? null
   if (!head) return
+  const covered = (x: number, y: number): boolean => anim.covers?.(look.frame, x, y) ?? false
+  // Ordem, de baixo para cima: corpo; olheiras, bocejo e olhos fechados; suor; fone ou headset; lanterna; chapéu de
+  // festa; "z" e coração. O que fica no rosto passa por trás do que ele segura na frente (livro, notebook).
+  const { eyes, face, top, above } = vibeLayers(head, look.extras)
+  for (const l of eyes) paint(ctx, l, tint)
+  for (const l of face) paint(ctx, l, tint, covered)
   drawMusic(ctx, head, look.gear.gear === 'phones' ? look.gear.pose : 'off', look.note)
-  if (look.gear.gear === 'headset') drawHeadset(ctx, head, look.gear.pose, (x, y) => anim.covers?.(look.frame, x, y) ?? false)
+  if (look.gear.gear === 'headset') drawHeadset(ctx, head, look.gear.pose, covered)
+  for (const l of [...top, ...above]) paint(ctx, l, tint)
 }

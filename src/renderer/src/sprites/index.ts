@@ -13,6 +13,9 @@ import { waving } from './waving'
 import { dizzy } from './dizzy'
 import { perched } from './perched'
 import { helping, highFive, holding, patting, toasting } from './scenes'
+import { gaming, perchedGaming } from './gaming'
+import { cheering, perchedCheering } from './cheering'
+import { stretching } from './stretching'
 
 /** Transições curtas (1–2 frames), tocadas uma vez entre um estado e outro. */
 export const TRANSITIONS = ['standUp'] as const
@@ -22,7 +25,12 @@ export const SCENES = ['helping', 'holding', 'patting', 'toasting', 'highFive'] 
  * Animações que não são estados do Claude Code: aparecem no caminho, na entrada de um estado, no descanso na beirada
  * do card (`perched`) ou nas cenas a dois.
  */
-export const MOVES = ['walk', 'grab', 'perched', ...SCENES, ...TRANSITIONS] as const
+/**
+ * Animações da vida dos bonecos, que também não vêm do Claude Code: videogame (o desenho troca `idle`/`perched` por eles,
+ * veja `restAnim`), comemoração e alongamento (pedidos pelo palco).
+ */
+export const LIFE_MOVES = ['gaming', 'perchedGaming', 'cheering', 'perchedCheering', 'stretching'] as const
+export const MOVES = ['walk', 'grab', 'perched', ...SCENES, ...TRANSITIONS, ...LIFE_MOVES] as const
 export type AnimName = BuddyState | (typeof MOVES)[number]
 
 export const ANIMATIONS: Record<AnimName, Animation> = {
@@ -44,7 +52,12 @@ export const ANIMATIONS: Record<AnimName, Animation> = {
   holding,
   patting,
   toasting,
-  highFive
+  highFive,
+  gaming,
+  perchedGaming,
+  cheering,
+  perchedCheering,
+  stretching
 }
 
 export const animationFor = (name: AnimName): Animation => ANIMATIONS[name]

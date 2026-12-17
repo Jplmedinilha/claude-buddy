@@ -2,6 +2,8 @@
 // que ele recebe. Quem aplica (janela, bandeja, hooks) é o main.
 import { isLang, type Lang } from './i18n'
 import type { UpdateState } from './update'
+import { parseLife, type BuddyLife } from './life'
+import { parseWorkday, type Workday } from './workday'
 
 export const THEMES = ['system', 'dark', 'light'] as const
 /** `system` segue o tema do Windows. */
@@ -48,6 +50,8 @@ export type SettingChange =
   | { key: 'alertAt'; value: number }
   | { key: 'maxBuddies'; value: number }
   | { key: 'account'; value: string }
+  | { key: 'workday'; value: Workday }
+  | { key: 'life'; value: BuddyLife }
   | { key: BoolKey; value: boolean }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -81,6 +85,15 @@ export function parseSetting(raw: unknown): SettingChange | null {
       return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= BUDDY_LIMIT ? { key, value } : null
     case 'account':
       return typeof value === 'string' && value.length > 0 ? { key, value } : null
+    case 'workday': {
+      // Conferido por inteiro: os campos dependem uns dos outros (saída depois da entrada, almoço dentro do expediente).
+      const w = parseWorkday(value)
+      return w ? { key, value: w } : null
+    }
+    case 'life': {
+      const l = parseLife(value)
+      return l ? { key, value: l } : null
+    }
   }
   return oneOf(BOOL_KEYS, key) && typeof value === 'boolean' ? { key, value } : null
 }
@@ -116,7 +129,13 @@ export interface SettingsView {
   /** A pasta da conta acompanhada agora. */
   account: string | null
   integration: 'all' | 'some' | 'none'
+  workday: Workday
+  life: BuddyLife
+  /** O widget está na faixa da barra de tarefas: lá não há fogos ("Ver o show" mostra só a comemoração). */
+  taskbar: boolean
   version: string
+  /** Acabou de atualizar e a tela ainda não foi aberta: as novidades ficam destacadas. */
+  newsHighlight: boolean
   updates: {
     /** Só o app empacotado procura versão nova. */
     packaged: boolean
@@ -128,6 +147,6 @@ export interface SettingsView {
 }
 
 /** Ações da tela de configurações que não são uma preferência. */
-export const SETTINGS_ACTIONS = ['addAccount', 'installUpdate', 'openRelease'] as const
+export const SETTINGS_ACTIONS = ['addAccount', 'installUpdate', 'openRelease', 'openReleases', 'previewShow'] as const
 export type SettingsAction = (typeof SETTINGS_ACTIONS)[number]
 export const isSettingsAction = (v: unknown): v is SettingsAction => oneOf(SETTINGS_ACTIONS, v)

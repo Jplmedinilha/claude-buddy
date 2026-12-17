@@ -9,6 +9,9 @@
   --warn: #f2c14e;
   /* O fundo do "!" do aviso: amarelo nos dois temas (o texto em cima é escuro). */
   --warn-fill: #f2c14e;
+  /* A barra do expediente: verde no horário, laranja na hora extra. */
+  --workday: #5aae69;
+  --overtime: #e8913a;
   color-scheme: dark;
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 12px;
@@ -26,6 +29,8 @@
   --accent: #c96442;
   --danger: #c8372d;
   --warn: #8a6100;
+  --workday: #3d8a4b;
+  --overtime: #c26b12;
   color-scheme: light;
 }
 
@@ -123,6 +128,91 @@ html, body, #root {
 }
 
 .row__pct { padding-top: 1px; text-align: right; color: var(--muted); }
+
+/* ---------- expediente ---------- */
+
+/* Com a barra do expediente, o card cresce 16 px e as linhas ficam um pouco mais juntas. */
+.card--workday { gap: 6px; }
+
+.wrow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  height: 14px;
+}
+
+.wrow--compact { grid-template-columns: 1fr; }
+.wrow__text { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+
+.wbar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.wbar__fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--workday);
+}
+
+.wbar--overtime .wbar__fill { background: var(--overtime); }
+
+/* O almoço: o trecho dele fica mais claro, sem o verde. */
+.wbar__lunch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--track);
+  opacity: 0.7;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* O sol (ou a lua) no "agora": a posição muda por CSS, o desenho não. */
+.wbar__now {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+}
+
+.wbar__sun { display: block; width: 14px; height: 14px; image-rendering: pixelated; }
+
+/* Na faixa da barra de tarefas: só uma linha de 2 px na base da pílula, sem sol nem texto. */
+.pill__workday {
+  position: absolute;
+  right: 6px;
+  bottom: 1px;
+  left: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.pill__workday > div { height: 100%; background: var(--workday); }
+.pill__workday--overtime > div { background: var(--overtime); }
+
+/* Os fogos: por cima de tudo, sem pegar clique. */
+.fireworks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+/* A área clicável de um boneco (só com o click-through desligado e a reação ao clique ligada). */
+.poke {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: pointer;
+  background: transparent;
+}
 
 /* Login, conexão: sem dados, a mensagem ocupa o card; com dados antigos, vira nota no canto. */
 .notice { display: flex; flex-direction: column; gap: 4px; padding-right: 40px; }
@@ -321,7 +411,7 @@ html, body, #root {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-width: 420px;
+  max-width: 580px;
   padding: 6px;
   background: var(--bg);
   border: 1px solid var(--line);

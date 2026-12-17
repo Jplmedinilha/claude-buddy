@@ -2,6 +2,8 @@ import { app } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLang, type Lang } from '../shared/i18n'
+import { DEFAULT_LIFE, parseLife, type BuddyLife } from '../shared/life'
+import { DEFAULT_WORKDAY, parseWorkday, type Workday } from '../shared/workday'
 import { ALERT_LEVELS, clampBuddies, DEFAULT_ALERT, DEFAULT_MAX_BUDDIES, OPACITIES, THEMES, type Theme } from '../shared/prefs'
 
 export interface Settings {
@@ -43,6 +45,12 @@ export interface Settings {
   notify: boolean
   /** Quantos bonecos aparecem, um por sessão (1 a `BUDDY_LIMIT`). */
   maxBuddies: number
+  /** O expediente (barra, fogos, hora extra). Conferido por inteiro: os campos dependem uns dos outros. */
+  workday: Workday
+  /** Videogame, cerveja, chapéu, suor, festa no reset, cochilo, alongamento e clique. */
+  life: BuddyLife
+  /** A última versão cujas novidades foram mostradas. Ausente num arquivo antigo = veio de uma versão anterior. */
+  lastSeenVersion?: string
 }
 
 /**
@@ -64,13 +72,20 @@ const DEFAULTS: Settings = {
   theme: 'system',
   alertAt: DEFAULT_ALERT,
   notify: false,
-  maxBuddies: DEFAULT_MAX_BUDDIES
+  maxBuddies: DEFAULT_MAX_BUDDIES,
+  workday: DEFAULT_WORKDAY,
+  life: DEFAULT_LIFE
 }
 const file = (): string => join(app.getPath('userData'), 'settings.json')
+
+let existed = false
+/** Havia um arquivo de configurações ao abrir: quem não tem `lastSeenVersion` veio de uma versão antiga (não é a 1ª instalação). */
+export const hadSettingsFile = (): boolean => existed
 
 export function loadSettings(): Settings {
   try {
     const s: Settings = { ...DEFAULTS, ...JSON.parse(readFileSync(file(), 'utf8')) }
+    existed = true
     // Arquivo editado à mão ou de outra versão: caminho que não é texto viraria exceção ao procurar as contas.
     s.extraAccounts = Array.isArray(s.extraAccounts) ? s.extraAccounts.filter((d) => typeof d === 'string' && d.length > 0) : []
     if (typeof s.account !== 'string') delete s.account
@@ -82,6 +97,10 @@ export function loadSettings(): Settings {
     if (typeof s.notify !== 'boolean') s.notify = DEFAULTS.notify
     if (!(OPACITIES as readonly number[]).includes(s.opacity)) s.opacity = DEFAULTS.opacity
     s.maxBuddies = clampBuddies(s.maxBuddies)
+    // Inválido ou ausente vira o padrão; com o almoço ou o videogame desligados, os horários continuam guardados.
+    s.workday = parseWorkday(s.workday) ?? DEFAULT_WORKDAY
+    s.life = parseLife(s.life) ?? DEFAULT_LIFE
+    if (typeof s.lastSeenVersion !== 'string') delete s.lastSeenVersion
     return s
   } catch {
     return { ...DEFAULTS, extraAccounts: [] }

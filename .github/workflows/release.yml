@@ -23,13 +23,28 @@ jobs:
       - name: A tag bate com o package.json
         shell: bash
         run: test "${GITHUB_REF_NAME}" = "v$(node -p "require('./package.json').version")"
+      # Nenhuma versão sai sem notas: o texto do release é o inglês, uma linha e o português, como no README.
+      - name: Junta as notas da versão
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for lang in en pt; do
+            test -s "release-notes/$v.$lang.md" || { echo "::error::falta release-notes/$v.$lang.md"; exit 1; }
+          done
+          { cat "release-notes/$v.en.md"; printf '\n---\n\n'; cat "release-notes/$v.pt.md"; } > "$RUNNER_TEMP/notes.md"
       - run: npm run typecheck
       - run: npm test
       # O electron-builder envia o instalador e o portátil em paralelo e, sem release, cada envio cria o seu: saíam dois
-      # rascunhos com os arquivos divididos. Com o rascunho já criado, os dois vão para ele.
+      # rascunhos com os arquivos divididos. Com o rascunho já criado, os dois vão para ele. Se o job rodou de novo, o
+      # rascunho que já existe só ganha o texto novo.
       - name: Cria o rascunho do release
         shell: bash
-        run: gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}" --notes ""
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npx electron-vite build && npx electron-builder --win --publish always

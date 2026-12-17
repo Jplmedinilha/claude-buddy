@@ -12,8 +12,13 @@ describe('webcam', () => {
   // Pixels CSS por pixel de arte em 100%, 125%, 150%, 175%, 200%, 225% e 250% de escala do Windows (veja `artUnit`).
   const units = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5].map((dpr) => Math.max(1, Math.round(3 * dpr)) / dpr)
 
-  it.each([false, true])('cabe no canto reservado do card (compacto: %s) em qualquer escala de tela', (compact) => {
-    const card = cardFor(compact)
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true]
+  ])('cabe no canto reservado do card (compacto: %s, expediente: %s) em qualquer escala de tela', (compact, workday) => {
+    const card = cardFor(compact, workday)
     const { x } = webcamSpot(card)
     const bounds = webcam.bounds!
     for (const unit of units) {
