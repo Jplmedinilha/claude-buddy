@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Rect } from '../../../shared/layout'
+import { beerTime } from '../../../shared/life'
 import type { CrewMember, MeetingState, MusicState } from '../../../shared/types'
+import { useNaps, type CelebrateRequest, type CrewVibe, type SlotRequest } from '../life'
 import { beachChair, cooler } from '../sprites/idle'
 import { Stage, type Play } from '../stage'
 import { flippedRest } from '../world'
@@ -25,13 +27,20 @@ interface CrewProps {
   play: PlayRequest | null
   /** Quantos bonecos podem aparecer: mais que 3 abre lugares à direita. */
   maxBuddies: number
+  vibe: CrewVibe
+  /** Comemoração pedida (marco do expediente, reset da sessão, debug). */
+  party: CelebrateRequest | null
+  /** Debug: dormir ou alongar agora. */
+  napNow: SlotRequest | null
+  stretchNow: SlotRequest | null
 }
 
 /**
  * Os bonequinhos e o cenário (cadeiras, cooler e a webcam da reunião). O palco decide onde cada um fica; cada `Buddy` só
  * anda até lá.
  */
-export function Crew({ crew, card, forceMotion, music, meeting, play, maxBuddies }: Readonly<CrewProps>) {
+export function Crew(props: Readonly<CrewProps>) {
+  const { crew, card, forceMotion, music, meeting, play, maxBuddies, vibe, party, napNow, stretchNow } = props
   const stageRef = useRef<Stage | null>(null)
   stageRef.current ??= new Stage({ unit: artUnit() })
   const stage = stageRef.current
@@ -69,6 +78,22 @@ export function Crew({ crew, card, forceMotion, music, meeting, play, maxBuddies
     refresh()
   }, [stage, play, refresh])
 
+  const beer = beerTime(vibe.minute, vibe.life)
+  useEffect(() => {
+    stage.setLife({ stretch: vibe.life.stretch, beerTime: beer })
+  }, [stage, vibe.life.stretch, beer])
+
+  useEffect(() => {
+    if (!party) return
+    if (stage.celebrate(party.level, performance.now(), party.ms)) refresh()
+  }, [stage, party, refresh])
+
+  useEffect(() => {
+    if (stretchNow && stage.stretchNow(stretchNow.slot, performance.now())) refresh()
+  }, [stage, stretchNow, refresh])
+
+  const { asleep, startles, wake } = useNaps(crew, vibe.life.nap, napNow, party)
+
   const arrive = useCallback(
     (slot: number, key: string) => {
       stage.arrived(slot, key, performance.now())
@@ -99,6 +124,10 @@ export function Crew({ crew, card, forceMotion, music, meeting, play, maxBuddies
           meeting={meeting}
           card={card}
           onArrive={(key) => arrive(slot, key)}
+          vibe={vibe}
+          asleep={asleep.has(slot)}
+          startle={startles[slot] ?? 0}
+          onWake={() => wake(slot)}
         />
       ))}
     </>

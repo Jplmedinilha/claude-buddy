@@ -1,5 +1,6 @@
 import { LOCALE, strings, type Lang } from '../../shared/i18n'
 import type { MeetingState, UsageSnapshot, UsageWindow } from '../../shared/types'
+import { duration, formatMinute, type DayLabel } from '../../shared/workday'
 
 export const FIVE_H = 5 * 3600_000
 export const WEEK = 7 * 86_400_000
@@ -65,7 +66,8 @@ export function usageNotice(usage: UsageSnapshot, now: number, lang: Lang = 'pt'
   const t = strings(lang)
   const p = t.problems[usage.status]
   if (usage.updatedAt === null) return { kind: 'replace', title: p.title, text: p.text }
-  if (usage.status === 'error' && now - usage.updatedAt < STALE_AFTER_MS) return null
+  // Uma falha passageira (rede ou pausa pedida) não merece nota enquanto os números ainda são recentes.
+  if ((usage.status === 'error' || usage.status === 'limited') && now - usage.updatedAt < STALE_AFTER_MS) return null
   return { kind: 'note', text: t.updatedAt(p.note, when(new Date(usage.updatedAt), now, lang)) }
 }
 
@@ -77,4 +79,21 @@ export const withAccount = (text: string, account: string | undefined, lang: Lan
 export function meetingLabel(m: MeetingState, lang: Lang = 'pt'): string {
   const t = strings(lang)
   return m.camera ? `${t.inMeeting} · ${t.cameraOn}` : t.inMeeting
+}
+
+/** O texto da barra do expediente ("faltam 2h15 · 17:00", "almoço em 25 min", "hora extra · 1h20"…). */
+export function workdayText(label: DayLabel, lang: Lang = 'pt'): string {
+  const t = strings(lang)
+  switch (label.kind) {
+    case 'left':
+      return t.workLeft(duration(label.minutes), formatMinute(label.end))
+    case 'lunchIn':
+      return t.lunchIn(label.minutes)
+    case 'lunch':
+      return t.lunchUntil(formatMinute(label.until))
+    case 'done':
+      return t.timeToGo
+    case 'overtime':
+      return label.weekend ? t.weekendOvertime(duration(label.minutes)) : t.overtimeFor(duration(label.minutes))
+  }
 }

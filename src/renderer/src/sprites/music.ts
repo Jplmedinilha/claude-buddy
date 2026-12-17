@@ -33,8 +33,11 @@ export function phonesPose(on: boolean, changedAt: number, now: number): PhonesP
   return seq[Math.min(2, Math.max(0, Math.floor((now - changedAt) / PHONES_STEP_MS)))]
 }
 
-/** Estados em que ele não dança (o aviso e o tonto precisam continuar claros). */
-export const NO_GROOVE: readonly AnimName[] = ['waving', 'dizzy']
+/**
+ * Estados em que ele não dança: o aviso e o tonto precisam continuar claros, e no pulo, na comemoração sentado e no
+ * alongamento o próprio movimento já é a dança (o fone acompanha a cabeça).
+ */
+export const NO_GROOVE: readonly AnimName[] = ['waving', 'dizzy', 'cheering', 'perchedCheering', 'stretching']
 
 /** 120 bpm: sobe a cada batida, alternando o lado. */
 const GROOVE = [

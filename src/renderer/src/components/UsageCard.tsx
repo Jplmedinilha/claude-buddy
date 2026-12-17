@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, type CSSProperties, type PointerEvent } from 'react'
+import { createContext, useContext, useEffect, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { strings, type Lang } from '../../../shared/i18n'
 import { DEFAULT_ALERT } from '../../../shared/prefs'
 import type { Rect } from '../../../shared/layout'
@@ -138,6 +138,8 @@ export function SetupWarning({ badge, lang }: Readonly<{ badge: boolean; lang: L
 }
 
 interface CardProps {
+  /** A barra do expediente (`null` = não aparece agora). */
+  workday?: ReactNode
   usage: UsageSnapshot
   locked: boolean
   now: number
@@ -151,7 +153,7 @@ interface CardProps {
   lang: Lang
 }
 
-export function UsageCard({ usage, locked, now, card, compact, meeting, forceMotion, setup, lang }: Readonly<CardProps>) {
+export function UsageCard({ workday, usage, locked, now, card, compact, meeting, forceMotion, setup, lang }: Readonly<CardProps>) {
   const t = strings(lang)
   const emptyLabel = usage.status === 'loading' ? t.loading : t.noData
   const notice = usageNotice(usage, now, lang)
@@ -191,7 +193,7 @@ export function UsageCard({ usage, locked, now, card, compact, meeting, forceMot
 
   return (
     <section
-      className={compact ? 'card card--compact' : 'card'}
+      className={`${compact ? 'card card--compact' : 'card'}${workday ? ' card--workday' : ''}`}
       style={style}
       aria-label={withAccount(t.usage, account, lang)}
       {...interactive}
@@ -222,6 +224,7 @@ export function UsageCard({ usage, locked, now, card, compact, meeting, forceMot
         </div>
       ) : null}
       {body}
+      {workday}
     </section>
   )
 }

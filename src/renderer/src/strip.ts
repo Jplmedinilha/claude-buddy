@@ -1,5 +1,8 @@
 import { PILL_W, pillRight, slotX, type StripLayout } from '../../shared/taskbar'
 import { DEFAULT_MAX_BUDDIES } from '../../shared/prefs'
+import { SHOW_MS, SHOW_RANK, type ShowLevel } from '../../shared/workday'
+import { STRETCH_MS } from './sprites/stretching'
+import { REST_RESET_MS, STRETCH_AFTER_MS, WORKER_CHEER_MS, type LifeOptions } from './stage'
 import type { BuddyState, CrewMember } from '../../shared/types'
 import { animationFor, type AnimName } from './sprites'
 import { ART } from './sprites/types'
@@ -59,7 +62,13 @@ export type TripKind = 'cross' | 'visit' | 'swap' | 'shift'
 interface Member {
   state: BuddyState
   home: Home
+  /** Trabalhando desde (para o alongamento), como no palco do card. */
+  activeSince: number | null
+  idleSince: number
 }
+
+/** O aviso e o tonto vencem a festa. */
+const NO_PARTY: readonly BuddyState[] = ['waving', 'dizzy']
 
 /** Velocidade a pé, em pixels de arte por segundo (a mesma do palco do card: 70 px/s na escala 3). */
 const WALK_ART_PER_S = 23
@@ -100,9 +109,38 @@ export class StripStage {
   private started = false
   private nextTripAt = Infinity
   private readonly rng: () => number
+  private party: { level: ShowLevel; started: number; until: number } | null = null
+  /** Slot → até quando se alonga (na frente da cadeira, no lugar dele). */
+  private readonly stretches = new Map<number, number>()
+  private life: LifeOptions = { stretch: false, beerTime: true }
 
   constructor({ rng = Math.random }: StripStageOptions = {}) {
     this.rng = rng
+  }
+
+  /** Alongamento ligado ou não (a hora da cerveja não muda nada aqui: na faixa não há brinde). */
+  setLife(life: LifeOptions): void {
+    this.life = { ...life }
+    if (!life.stretch) this.stretches.clear()
+  }
+
+  /**
+   * Comemoração, com a mesma tabela do palco do card: cada um no seu lugar (quem está passeando, ao chegar). Nenhum
+   * passeio novo começa enquanto ela durar. Sem fogos aqui: a janela é do tamanho da barra de tarefas.
+   */
+  celebrate(level: ShowLevel, now: number, ms = SHOW_MS[level]): boolean {
+    if (!this.motion) return false
+    if (this.party && now < this.party.until && SHOW_RANK[level] <= SHOW_RANK[this.party.level]) return false
+    this.party = { level, started: now, until: now + ms }
+    return true
+  }
+
+  /** Painel de debug: o boneco `slot` se alonga agora (se estiver parado). */
+  stretchNow(slot: number, now: number): boolean {
+    const m = this.members.get(slot)
+    if (!m || m.state !== 'idle' || !this.motion) return false
+    this.stretches.set(slot, now + STRETCH_MS)
+    return true
   }
 
   /** Mudou a tela (escala, altura da barra) ou escondeu os bonecos: os passeios acabam e cada um aparece no lugar. */
@@ -118,7 +156,11 @@ export class StripStage {
   setMotion(motion: boolean): void {
     if (motion === this.motion) return
     this.motion = motion
-    if (!motion) this.trips.clear()
+    if (!motion) {
+      this.trips.clear()
+      this.party = null
+      this.stretches.clear()
+    }
   }
 
   setCrew(crew: readonly CrewMember[], now: number): void {
@@ -132,18 +174,34 @@ export class StripStage {
       if (seen.has(slot)) continue
       this.members.delete(slot)
       this.trips.delete(slot)
+      this.stretches.delete(slot)
       this.close(m.home, now)
     }
     for (const { slot, state } of crew) {
       const m = this.members.get(slot)
-      if (m) m.state = state
-      else this.members.set(slot, { state, home: this.arrival() })
+      if (!m) {
+        this.members.set(slot, { state, home: this.arrival(), activeSince: now, idleSince: now })
+        continue
+      }
+      if (state !== 'idle') this.stretches.delete(slot)
+      if (m.state === 'idle' && state !== 'idle' && (m.activeSince === null || now - m.idleSince >= REST_RESET_MS)) m.activeSince = now
+      if (m.state !== 'idle' && state === 'idle') {
+        m.idleSince = now
+        if (this.life.stretch && this.motion && m.activeSince !== null && now - m.activeSince >= STRETCH_AFTER_MS) {
+          this.stretches.set(slot, now + STRETCH_MS)
+          m.activeSince = null
+        }
+      }
+      m.state = state
     }
   }
 
   /** Avança o relógio: tira os passeios que acabaram e, de vez em quando, começa outro. Devolve se começou um. */
   tick(now: number): boolean {
     for (const [slot, trip] of this.trips) if (now >= trip.start + trip.ms) this.trips.delete(slot)
+    for (const [slot, until] of this.stretches) if (now >= until) this.stretches.delete(slot)
+    if (this.party && now >= this.party.until) this.party = null
+    if (this.party || this.stretches.size > 0) return false
     if (!this.motion || !this.layout || this.trips.size > 0 || this.members.size === 0 || now < this.nextTripAt) return false
     this.nextTripAt = now + this.between(TRIP_PAUSE_MS)
     const options: (() => void)[] = []
@@ -172,7 +230,12 @@ export class StripStage {
         elapsed -= leg.ms
       }
     }
-    return this.rest(m)
+    return this.rest(slot, m, t)
+  }
+
+  /** A comemoração em andamento, para os testes. */
+  get celebrating(): ShowLevel | null {
+    return this.party?.level ?? null
   }
 
   /** Onde cada um descansa (ou vai descansar, se está passeando). */
@@ -291,8 +354,17 @@ export class StripStage {
     return this.center(p) < this.layout!.pillX + PILL_W / 2 ? 'left' : 'right'
   }
 
-  private rest(m: Member): Pose {
-    return { ...this.floorAt(m.home), anim: m.state, flip: m.home.side === 'right', chair: m.state === 'idle' }
+  /** Parado no lugar dele: o estado, a comemoração (pula na frente da cadeira) ou o alongamento. */
+  private rest(slot: number, m: Member, t: number): Pose {
+    const base = { ...this.floorAt(m.home), flip: m.home.side === 'right', chair: m.state === 'idle' }
+    const p = this.party
+    const cheer =
+      !!p && t >= p.started && t < p.until && !NO_PARTY.includes(m.state) &&
+      (m.state === 'idle' || p.level === 'finale' || t - p.started < WORKER_CHEER_MS)
+    if (cheer) return { ...base, anim: 'cheering' }
+    const until = this.stretches.get(slot)
+    if (until !== undefined && t < until) return { ...base, anim: 'stretching' }
+    return { ...base, anim: m.state }
   }
 
   /** Quem está na cadeira levanta antes de sair (a cadeira some quando ele sai e volta com ele). */

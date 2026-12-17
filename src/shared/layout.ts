@@ -25,5 +25,18 @@ export interface Rect {
 const NORMAL: Rect = { x: 100, y: WIN.h - 104, w: 360, h: 104 }
 /** Só as barras: mesmo canto inferior esquerdo do normal, para nada pular ao trocar de modo. */
 const COMPACT: Rect = { x: 100, y: WIN.h - 44, w: 200, h: 44 }
+/** Quanto o card cresce com a barra do expediente. Ele fica preso embaixo: a borda de cima sobe. */
+export const WORKDAY_BAR_H = 16
 
-export const cardFor = (compact: boolean): Rect => (compact ? COMPACT : NORMAL)
+const taller = (r: Rect): Rect => ({ ...r, y: r.y - WORKDAY_BAR_H, h: r.h + WORKDAY_BAR_H })
+const NORMAL_WORKDAY = taller(NORMAL)
+const COMPACT_WORKDAY = taller(COMPACT)
+
+/**
+ * O card de cada modo; com a barra do expediente à mostra (`workday`), mais alto, com a borda de cima mais acima. Sempre o
+ * mesmo objeto para o mesmo modo: quem desenha compara por identidade para saber se o card mudou.
+ */
+export function cardFor(compact: boolean, workday = false): Rect {
+  if (compact) return workday ? COMPACT_WORKDAY : COMPACT
+  return workday ? NORMAL_WORKDAY : NORMAL
+}

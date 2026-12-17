@@ -1,5 +1,8 @@
 import type { Lang } from './i18n'
+import type { BuddyLife } from './life'
 import type { ResolvedTheme, SettingChange, SettingsAction, SettingsView } from './prefs'
+import type { ShowLevel, Workday } from './workday'
+import type { FastClock } from './clock'
 
 export const BUDDY_STATES = [
   'idle',
@@ -53,7 +56,8 @@ export interface UsageWindow {
 }
 
 export interface UsageSnapshot {
-  status: 'ok' | 'loading' | 'no-token' | 'auth' | 'error'
+  /** `limited`: o servidor pediu uma pausa nas consultas (429). */
+  status: 'ok' | 'loading' | 'no-token' | 'auth' | 'limited' | 'error'
   fiveHour: UsageWindow | null
   sevenDay: UsageWindow | null
   /** Epoch ms do último sucesso. */
@@ -108,6 +112,12 @@ export interface WidgetPrefs {
   alertAt: number
   /** Quantos bonecos podem aparecer: o palco abre lugares para eles. */
   maxBuddies: number
+  /** Os cliques atravessam a janela: sem área clicável nos bonecos (a reação ao clique não funciona). */
+  clickThrough: boolean
+  workday: Workday
+  life: BuddyLife
+  /** Só no `dev:mock`: o relógio acelerado do expediente. */
+  clock?: FastClock
 }
 
 /** API exposta pelo preload em `window.buddy`. */
@@ -123,6 +133,8 @@ export interface BuddyApi {
   onMeeting(cb: (meeting: MeetingState) => void): () => void
   /** `true` = falta ligar a integração com o Claude Code: o card mostra o aviso que abre a ativação. */
   onIntegration(cb: (missing: boolean) => void): () => void
+  /** "Ver o show" na tela de configurações: o widget faz o show como num marco de verdade. */
+  onShow(cb: (level: ShowLevel) => void): () => void
   /** Clicou no aviso: o main pergunta se pode ligar a integração e liga. */
   setupIntegration(): void
   /** O mouse está sobre algo clicável (card, painel): a janela para de deixar cliques passarem. */
@@ -131,6 +143,8 @@ export interface BuddyApi {
   setAlwaysInteractive(interactive: boolean): void
   /** Começa/termina o arrasto da janela pela alça do card. */
   drag(active: boolean): void
+  /** Painel de debug: abre a tela de configurações com as novidades destacadas, como depois de atualizar. */
+  showNews(): void
 
   // Tela de configurações (o main só aceita estes pedidos vindos dela).
   /** O estado de tudo que a tela mostra; chega de novo a cada mudança. */

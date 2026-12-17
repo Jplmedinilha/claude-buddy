@@ -3,17 +3,17 @@ import { autoUpdater } from 'electron-updater'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { CrewMember, MediaStatus, MeetingReading, MeetingState, MusicState, UsageSnapshot } from '../shared/types'
-import { loadSettings, saveSettings } from './settings'
+import type { CrewMember, MediaStatus, MeetingReading, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../shared/types'
+import { hadSettingsFile, loadSettings, saveSettings } from './settings'
 import { createWindow } from './window'
 import { confirmProtected, createTray, hookFile, loginItem, offerIntegration, pickAccountFolder, toggleIntegration } from './tray'
 import { createSettingsWindow, settingsBackground } from './settingsWindow'
 import { installEverywhere, integrationState, refreshHookCopy } from './integration'
 import { createMouseControl } from './mouse'
 import { createPlacement } from './placement'
-import { mockUpdater, startMock } from './mock'
+import { mockUpdater, mockWorkdayClock, startMock } from './mock'
 import { createUpdater, updateMode } from './updater'
-import { checkMessage, INITIAL_UPDATE, updateItems, type UpdateMode } from '../shared/update'
+import { checkMessage, INITIAL_UPDATE, isNewer, releasesUrl, updateItems, type UpdateMode } from '../shared/update'
 import { langFor, strings, type Lang } from '../shared/i18n'
 import {
   isSettingsAction,
@@ -26,9 +26,9 @@ import {
 } from '../shared/prefs'
 import { usageAlerts, type AlertMemory } from '../shared/alerts'
 import { startEventServer } from './events'
-import { createUsagePoller, credentialsPath, readToken } from './usage'
+import { createUsagePoller, credentialsPath, freshMemory, readToken, type PollMemory } from './usage'
 import { findAccounts } from './accounts'
-import { chooseAccount, isFromAccount, sameDir, type Account } from '../shared/accounts'
+import { chooseAccount, isFromAccount, normalizeDir, sameDir, type Account } from '../shared/accounts'
 import { sameCrew, SessionTracker } from '../shared/sessions'
 import { HEADPHONES_GRACE_MS, MusicTracker } from '../shared/music'
 import { MEETING_GRACE_MS, MeetingTracker } from '../shared/meeting'
@@ -131,9 +131,12 @@ if (!app.requestSingleInstanceLock()) {
     const theme = (): ResolvedTheme =>
       settings.theme === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : settings.theme
     const sendPrefs = (): void => {
-      const { locked, forceMotion, hideBuddy, compact, alertAt, maxBuddies } = settings
-      const prefs = {
+      const { locked, forceMotion, hideBuddy, compact, alertAt, maxBuddies, clickThrough, workday, life } = settings
+      const prefs: WidgetPrefs = {
         locked,
+        clickThrough,
+        workday,
+        life,
         forceMotion,
         hideBuddy,
         compact,
@@ -143,6 +146,8 @@ if (!app.requestSingleInstanceLock()) {
         alertAt,
         maxBuddies
       }
+      // No mock, o expediente fica ligado (só no widget) e o relógio dele corre 1 h por minuto.
+      if (mockClock) Object.assign(prefs, { workday: { ...workday, enabled: true }, clock: mockClock })
       send('buddy:prefs', prefs)
       pushSettings()
     }
@@ -174,8 +179,20 @@ if (!app.requestSingleInstanceLock()) {
       new Notification({ title: t.alertTitle, body }).show()
     }
     const mock = process.env.BUDDY_MOCK === '1'
+    const mockClock = mock ? mockWorkdayClock(Date.now()) : null
 
     let poller: ReturnType<typeof createUsagePoller> | null = null
+    /**
+     * O que cada conta já sabe (números, erros seguidos, próxima consulta, pausa pedida pelo servidor). Voltar para uma
+     * conta mostra os números dela na hora e não consulta antes do combinado: consultar a cada troca levava ao 429.
+     */
+    const memories = new Map<string, PollMemory>()
+    const memoryOf = (acc: Account): PollMemory => {
+      const key = normalizeDir(acc.dir)
+      let m = memories.get(key)
+      if (!m) memories.set(key, (m = freshMemory()))
+      return m
+    }
     // Um poller por conta: o nome vai grudado nos números dela, então o card nunca mistura uma conta com o nome de outra.
     const startPoller = (): void => {
       poller?.stop()
@@ -188,7 +205,8 @@ if (!app.requestSingleInstanceLock()) {
       onUsage({ status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null, account: labelOf(acc) })
       poller = createUsagePoller({
         readToken: () => (acc ? readToken(credentialsPath(acc.dir)) : null),
-        onSnapshot: (u) => onUsage({ ...u, account: labelOf(acc) })
+        onSnapshot: (u) => onUsage({ ...u, account: labelOf(acc) }),
+        memory: acc ? memoryOf(acc) : undefined
       })
     }
     /** Passa a seguir outra conta: zera as sessões (os bonecos eram da outra) e consulta o uso na hora. */
@@ -343,8 +361,15 @@ if (!app.requestSingleInstanceLock()) {
           settings.clickThrough = c.value
           saveSettings(settings)
           mouse.apply()
-          pushSettings()
+          // O widget também precisa saber: sem click-through, os bonecos ganham área clicável.
+          sendPrefs()
           return
+        case 'workday':
+          settings.workday = c.value
+          break
+        case 'life':
+          settings.life = c.value
+          break
         case 'hideBuddy':
           settings.hideBuddy = c.value
           saveSettings(settings)
@@ -405,7 +430,11 @@ if (!app.requestSingleInstanceLock()) {
         accounts: accounts.map((a) => ({ dir: a.dir, label: a.label })),
         account: active?.dir ?? null,
         integration: accounts.length > 0 ? integrationState(accounts) : 'none',
+        workday: settings.workday,
+        life: settings.life,
+        taskbar: settings.taskbar,
         version: app.getVersion(),
+        newsHighlight,
         updates: {
           packaged: !!updates,
           manual: mode !== 'auto',
@@ -419,11 +448,34 @@ if (!app.requestSingleInstanceLock()) {
       if (settingsWin && !settingsWin.isDestroyed()) {
         if (settingsWin.isMinimized()) settingsWin.restore()
         settingsWin.focus()
+        pushSettings()
         return
       }
       syncAccounts()
       settingsWin = createSettingsWindow(theme())
       settingsWin.on('closed', () => (settingsWin = null))
+    }
+
+    // ---------- novidades da versão ----------
+    // Primeira abertura depois de atualizar: avisa uma vez e destaca as novidades na tela de configurações até ela ser
+    // aberta. Quem veio de uma versão sem `lastSeenVersion` também conta (o arquivo já existia); a 1ª instalação, não.
+    // No dev nada disso roda: a pasta de dados é a mesma do app instalado e gravaria a versão vista por ele.
+    let newsHighlight = false
+    if (app.isPackaged) {
+      const current = app.getVersion()
+      const updated = settings.lastSeenVersion ? isNewer(current, settings.lastSeenVersion) : hadSettingsFile()
+      if (updated) {
+        newsHighlight = true
+        if (settings.notify && Notification.isSupported()) {
+          const note = new Notification({ title: 'Claude Buddy', body: strings(lang()).newsInstalled(current) })
+          note.on('click', () => openSettings())
+          note.show()
+        }
+      }
+      if (settings.lastSeenVersion !== current) {
+        settings.lastSeenVersion = current
+        saveSettings(settings)
+      }
     }
 
     tray = createTray(settings, {
@@ -459,7 +511,10 @@ if (!app.requestSingleInstanceLock()) {
     const fromSettings = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
       !!settingsWin && !settingsWin.isDestroyed() && e.sender === settingsWin.webContents
     ipcMain.on('buddy:settings-ready', (e) => {
-      if (fromSettings(e)) pushSettings()
+      if (!fromSettings(e)) return
+      pushSettings()
+      // A tela já abriu uma vez com as novidades destacadas: da próxima vez, não destaca mais.
+      newsHighlight = false
     })
     ipcMain.on('buddy:set', (e, raw: unknown) => {
       if (!fromSettings(e)) return
@@ -474,6 +529,9 @@ if (!app.requestSingleInstanceLock()) {
           if (dir) addAccount(dir)
         })
       } else if (action === 'installUpdate') updates?.install()
+      // O show segue as preferências como um marco de verdade (fogos e comemoração); quem decide é o widget.
+      else if (action === 'previewShow') send('buddy:show', 'finale')
+      else if (action === 'openReleases') void shell.openExternal(releasesUrl())
       else void openRelease(parent)
     })
     ipcMain.handle('buddy:check-updates', async (e) => {
@@ -489,6 +547,14 @@ if (!app.requestSingleInstanceLock()) {
       place.apply()
       setTimeout(() => settings.taskbarRight === undefined && place.apply(), 1000)
     }
+
+    // Painel de debug: ver a tela de configurações como depois de atualizar.
+    ipcMain.on('buddy:news', (e) => {
+      if (e.sender !== win?.webContents) return
+      newsHighlight = true
+      if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close()
+      openSettings()
+    })
 
     ipcMain.on('buddy:ready', (e) => {
       if (e.sender !== win?.webContents) return

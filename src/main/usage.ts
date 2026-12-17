@@ -43,6 +43,8 @@ export function parseUsage(json: unknown): Pick<UsageSnapshot, 'fiveHour' | 'sev
 export type FetchResult =
   | { kind: 'ok'; usage: Pick<UsageSnapshot, 'fiveHour' | 'sevenDay'> }
   | { kind: 'auth' }
+  /** 429: o endpoint de uso corta poucas consultas seguidas no mesmo token (e pede 5 min de pausa). */
+  | { kind: 'limited'; retryAfterMs?: number }
   | { kind: 'error'; retryAfterMs?: number }
 
 /** GET no endpoint de uso. Nunca lança e nunca registra nada (o token está nos cabeçalhos). */
@@ -54,8 +56,9 @@ export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch)
     })
     if (res.status === 401) return { kind: 'auth' }
     if (!res.ok) {
+      const kind = res.status === 429 ? 'limited' : 'error'
       const retryAfter = Number(res.headers.get('retry-after'))
-      return retryAfter > 0 ? { kind: 'error', retryAfterMs: retryAfter * 1000 } : { kind: 'error' }
+      return retryAfter > 0 ? { kind, retryAfterMs: retryAfter * 1000 } : { kind }
     }
     return { kind: 'ok', usage: parseUsage(await res.json()) }
   } catch {
@@ -66,25 +69,65 @@ export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch)
 /** Espera depois de `failures` erros seguidos: 90 s, 180 s, 360 s… até 15 min. */
 export const backoffMs = (failures: number): number => Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** failures)
 
+/**
+ * O que o poller de uma conta deixa para o próximo poller da mesma conta. Trocar de conta e voltar não pode consultar de
+ * novo na hora: o endpoint de uso responde 429 depois de poucas consultas seguidas no mesmo token, e cada troca virava
+ * uma consulta a mais (o card ficava em "Sem conexão" e a pausa só crescia).
+ */
+export interface PollMemory {
+  /** O último snapshot da conta (com `updatedAt` do último sucesso). */
+  snap: UsageSnapshot
+  failures: number
+  /** Epoch ms da próxima consulta combinada. 0 = pode consultar já. */
+  nextAt: number
+  /** Epoch ms até quando o servidor pediu pausa (429): nem o "Atualizar agora" consulta antes disso. */
+  blockedUntil: number
+}
+
+/** A memória de uma conta que nunca foi consultada. */
+export const freshMemory = (): PollMemory => ({
+  snap: { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null },
+  failures: 0,
+  nextAt: 0,
+  blockedUntil: 0
+})
+
 interface PollerDeps {
   onSnapshot: (s: UsageSnapshot) => void
   readToken?: () => string | null
   fetchUsage?: (token: string) => Promise<FetchResult>
+  /** A memória da conta, mudada no lugar: o próximo poller da mesma conta continua dela. */
+  memory?: PollMemory
+  now?: () => number
 }
 
 /**
- * Consulta o uso agora e depois a cada 90 s. Erro de rede/servidor: mantém os últimos dados e
- * espera cada vez mais. Sem token ou 401: avisa e segue no ritmo normal, porque o Claude Code
- * pode renovar o login a qualquer momento e o arquivo é relido a cada consulta.
+ * Consulta o uso agora (ou quando a memória da conta mandar) e depois a cada 90 s. Erro de rede/servidor: mantém os
+ * últimos dados e espera cada vez mais. 429: respeita a pausa pedida, também no "Atualizar agora". Sem token ou 401:
+ * avisa e segue no ritmo normal, porque o Claude Code pode renovar o login a qualquer momento e o arquivo é relido a
+ * cada consulta.
  */
-export function createUsagePoller({ onSnapshot, readToken: read = readToken, fetchUsage: get = fetchUsage }: PollerDeps) {
-  let snap: UsageSnapshot = { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null }
-  let failures = 0
+export function createUsagePoller({
+  onSnapshot,
+  readToken: read = readToken,
+  fetchUsage: get = fetchUsage,
+  memory: m = freshMemory(),
+  now = () => Date.now()
+}: PollerDeps) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
   let stopped = false
 
-  const emit = (next: UsageSnapshot): void => onSnapshot((snap = next))
+  // Parado (trocou de conta), o resultado ainda vai para a memória da conta, mas não para o card.
+  const emit = (next: UsageSnapshot): void => {
+    m.snap = next
+    if (!stopped) onSnapshot(next)
+  }
+  const schedule = (delay: number): void => {
+    clearTimeout(timer)
+    m.nextAt = now() + delay
+    if (!stopped) timer = setTimeout(() => void poll(), delay)
+  }
 
   async function poll(): Promise<void> {
     if (running || stopped) return
@@ -92,29 +135,34 @@ export function createUsagePoller({ onSnapshot, readToken: read = readToken, fet
     clearTimeout(timer)
     let delay = POLL_MS
     const token = read()
-    if (!token) emit({ ...snap, status: 'no-token' })
+    if (!token) emit({ ...m.snap, status: 'no-token' })
     else {
       const r = await get(token)
-      // Parou no meio da consulta (trocou de conta): a resposta é da conta antiga e não pode aparecer no card.
-      if (stopped) return
       if (r.kind === 'ok') {
-        failures = 0
-        emit({ status: 'ok', ...r.usage, updatedAt: Date.now() })
+        m.failures = 0
+        emit({ status: 'ok', ...r.usage, updatedAt: now() })
       } else if (r.kind === 'auth') {
-        emit({ ...snap, status: 'auth' })
+        emit({ ...m.snap, status: 'auth' })
       } else {
-        failures++
-        delay = Math.max(backoffMs(failures), r.retryAfterMs ?? 0)
-        emit({ ...snap, status: 'error' })
+        m.failures++
+        delay = Math.max(backoffMs(m.failures), r.retryAfterMs ?? 0)
+        if (r.kind === 'limited') m.blockedUntil = now() + delay
+        emit({ ...m.snap, status: r.kind })
       }
     }
     running = false
-    if (!stopped) timer = setTimeout(() => void poll(), delay)
+    schedule(delay)
   }
 
-  void poll()
+  // Conta já vista: mostra o que se sabia dela e só consulta quando estava combinado.
+  if (m.snap.status !== 'loading') onSnapshot(m.snap)
+  const wait = m.nextAt - now()
+  if (wait > 0) schedule(wait)
+  else void poll()
   return {
-    refresh: (): void => void poll(),
+    refresh: (): void => {
+      if (now() >= m.blockedUntil) void poll()
+    },
     stop: (): void => {
       stopped = true
       clearTimeout(timer)

@@ -103,6 +103,7 @@ const pt = {
   problems: {
     'no-token': { title: 'Sem login do Claude Code', text: 'Entre no Claude Code para ver seu uso aqui.', note: 'Sem login' },
     auth: { title: 'Login expirado', text: 'Abra o Claude Code para renovar o login.', note: 'Login expirado' },
+    limited: { title: 'Muitas consultas', text: 'O Claude pediu uma pausa. Tentando de novo em alguns minutos.', note: 'Desatualizado' },
     error: { title: 'Sem conexão com o Claude', text: 'Tentando de novo em instantes.', note: 'Desatualizado' }
   },
   updatedAt: (note: string, when: string): string => `${note} · atualizado ${when}`,
@@ -147,7 +148,59 @@ const pt = {
   updatesHint: 'Procura no GitHub a cada 6 horas e instala quando o app fecha.',
   alertTitle: 'Uso do Claude',
   alertSession: (pct: number): string => `A sessão atual passou de ${pct}%.`,
-  alertWeek: (pct: number): string => `O uso da semana passou de ${pct}%.`
+  alertWeek: (pct: number): string => `O uso da semana passou de ${pct}%.`,
+
+  // ---------- expediente ----------
+  secWorkday: 'Expediente',
+  workdayShow: 'Mostrar o expediente',
+  workdayHint: 'Uma barra verde embaixo do uso, da entrada até a saída.',
+  workStart: 'Entrada',
+  workEnd: 'Saída',
+  workDays: 'Dias',
+  /** Domingo a sábado (índice de `getDay()`). */
+  dayLetters: ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as readonly string[],
+  dayNames: ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'] as readonly string[],
+  lunch: 'Almoço',
+  lunchStart: 'Início',
+  lunchEnd: 'Fim',
+  fireworks: 'Fogos de artifício',
+  celebrate: 'Bonecos comemoram',
+  previewShow: 'Ver o show',
+  previewShowStrip: 'Na barra de tarefas não há fogos: o show é só a comemoração.',
+  overtime: 'Hora extra',
+  overtimeHint: 'Bonecos cansados fora do horário e no fim de semana.',
+  workdayErrors: {
+    type: 'Horário inválido.',
+    order: 'A saída precisa ser depois da entrada.',
+    days: 'Escolha pelo menos um dia.',
+    lunch: 'O almoço precisa ficar dentro do expediente.'
+  },
+  /** "11:55, 12:00 e 17:00". */
+  timeList: (times: readonly string[]): string =>
+    times.length < 2 ? times.join('') : `${times.slice(0, -1).join(', ')} e ${times.at(-1)}`,
+  workLeft: (left: string, end: string): string => `faltam ${left} · ${end}`,
+  lunchIn: (min: number): string => `almoço em ${min} min`,
+  lunchUntil: (time: string): string => `almoço até ${time}`,
+  timeToGo: 'hora de ir embora!',
+  overtimeFor: (time: string): string => `hora extra · ${time}`,
+  weekendOvertime: (time: string): string => `fim de semana · hora extra ${time}`,
+
+  // ---------- vida dos bonecos ----------
+  games: 'Videogame de manhã, cerveja a partir das',
+  gamesTime: 'Horário da cerveja',
+  fridayHat: 'Chapéu de festa na sexta-feira',
+  sweat: 'Suar com o uso no limite',
+  resetParty: 'Comemorar quando a sessão de 5 h reseta',
+  nap: 'Cochilar quando ficam parados',
+  napHint: 'Na cadeira, depois de 10 min sem nada do Claude Code.',
+  stretch: 'Alongar depois de 1 h de trabalho',
+  poke: 'Reagir ao clique',
+  pokeHint: 'Só funciona com o click-through desligado.',
+
+  // ---------- novidades ----------
+  news: (v: string): string => `Novidades da ${v}`,
+  allVersions: 'Todas as versões',
+  newsInstalled: (v: string): string => `Claude Buddy ${v} instalado: veja as novidades`
 }
 
 export type Strings = typeof pt
@@ -232,6 +285,7 @@ const en: Strings = {
   problems: {
     'no-token': { title: 'Not signed in to Claude Code', text: 'Sign in to Claude Code to see your usage here.', note: 'Not signed in' },
     auth: { title: 'Login expired', text: 'Open Claude Code to renew the login.', note: 'Login expired' },
+    limited: { title: 'Too many requests', text: 'Claude asked for a pause. Retrying in a few minutes.', note: 'Out of date' },
     error: { title: 'No connection to Claude', text: 'Retrying shortly.', note: 'Out of date' }
   },
   updatedAt: (note, when) => `${note} · updated ${when}`,
@@ -275,7 +329,53 @@ const en: Strings = {
   updatesHint: 'Checks GitHub every 6 hours and installs when the app quits.',
   alertTitle: 'Claude usage',
   alertSession: (pct) => `The current session passed ${pct}%.`,
-  alertWeek: (pct) => `This week's usage passed ${pct}%.`
+  alertWeek: (pct) => `This week's usage passed ${pct}%.`,
+
+  secWorkday: 'Workday',
+  workdayShow: 'Show the workday',
+  workdayHint: 'A green bar under the usage, from start to end of the day.',
+  workStart: 'Start',
+  workEnd: 'End',
+  workDays: 'Days',
+  dayLetters: ['S', 'M', 'T', 'W', 'T', 'F', 'S'],
+  dayNames: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  lunch: 'Lunch',
+  lunchStart: 'From',
+  lunchEnd: 'To',
+  fireworks: 'Fireworks',
+  celebrate: 'Buddies celebrate',
+  previewShow: 'Preview the show',
+  previewShowStrip: 'There are no fireworks on the taskbar: the show is just the celebration.',
+  overtime: 'Overtime',
+  overtimeHint: 'Tired buddies outside working hours and on weekends.',
+  workdayErrors: {
+    type: 'Invalid time.',
+    order: 'The end has to be after the start.',
+    days: 'Pick at least one day.',
+    lunch: 'Lunch has to be inside the workday.'
+  },
+  timeList: (times) => (times.length < 2 ? times.join('') : `${times.slice(0, -1).join(', ')} and ${times.at(-1)}`),
+  workLeft: (left, end) => `${left} left · ${end}`,
+  lunchIn: (min) => `lunch in ${min} min`,
+  lunchUntil: (time) => `lunch until ${time}`,
+  timeToGo: 'time to go home!',
+  overtimeFor: (time) => `overtime · ${time}`,
+  weekendOvertime: (time) => `weekend · overtime ${time}`,
+
+  games: 'Video games in the morning, beer from',
+  gamesTime: 'Beer time',
+  fridayHat: 'Party hat on Fridays',
+  sweat: 'Sweat when usage is near the limit',
+  resetParty: 'Celebrate when the 5-hour session resets',
+  nap: 'Nap when idle',
+  napHint: 'In the chair, after 10 min with nothing from Claude Code.',
+  stretch: 'Stretch after 1 h of work',
+  poke: 'React to clicks',
+  pokeHint: 'Only works with click-through turned off.',
+
+  news: (v) => `What's new in ${v}`,
+  allVersions: 'All versions',
+  newsInstalled: (v) => `Claude Buddy ${v} installed: see what's new`
 }
 
 const STRINGS: Record<Lang, Strings> = { pt, en }

@@ -110,7 +110,7 @@ describe('cor de cada boneco', () => {
   it('só o corpo (o, O) muda; chapéu, óculos e objetos ficam iguais', () => {
     expect(colorOf(1, 0)).not.toBe(colorOf(1, 1))
     expect(colorOf(2, 0)).not.toBe(colorOf(2, 2))
-    for (let idx = 3; idx < 17; idx++) expect(colorOf(idx, 2)).toBe(colorOf(idx, 0))
+    for (let idx = 3; idx < 20; idx++) expect(colorOf(idx, 2)).toBe(colorOf(idx, 0))
   })
 })
 

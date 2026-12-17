@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { cardFor, winFor, type Rect } from '../../shared/layout'
 import { BUDDY_STATES, type BuddyState, type CrewMember } from '../../shared/types'
-import { bodySpan, BODY_HALF, goalKey, goalSpan, overlaps, reservedSpan, SCENE_GAP, SCENE_KINDS, Stage, type SceneKind } from './stage'
+import {
+  bodySpan,
+  BODY_HALF,
+  goalKey,
+  goalSpan,
+  overlaps,
+  reservedSpan,
+  SCENE_GAP,
+  SCENE_KINDS,
+  Stage,
+  STRETCH_AFTER_MS,
+  WORKER_CHEER_MS,
+  type SceneKind
+} from './stage'
+import { SHOW_MS } from '../../shared/workday'
+import { STRETCH_MS } from './sprites/stretching'
 import { placesFor } from './world'
 
 const U = 3
@@ -104,7 +119,9 @@ describe('um boneco só', () => {
 
 describe.each([
   ['normal', NORMAL],
-  ['compacto', COMPACT]
+  ['compacto', COMPACT],
+  ['normal com o expediente', cardFor(false, true)],
+  ['compacto com o expediente', cardFor(true, true)]
 ])('card %s', (_mode, card) => {
   it(`há lugar de trabalho e de descanso para 3`, () => {
     const p = placesFor(card)
@@ -149,6 +166,8 @@ describe.each([
           if (!states.some((st) => st !== null)) states[0] = 'idle'
           s.setCrew(crew(...states), now)
         }
+        if (pick() < 0.004) s.celebrate((['small', 'medium', 'big', 'finale'] as const)[Math.floor(pick() * 4)], now)
+        if (pick() < 0.01) s.stretchNow(Math.floor(pick() * 3), now)
         if (pick() < 0.7) arriveAll(s, now)
         s.tick(now)
         if (s.current) kinds.add(s.current.kind)
@@ -318,7 +337,11 @@ describe('chegar e ir embora', () => {
 
 describe('mais de 3 bonecos', () => {
   for (const max of [4, 5, 6]) {
-    for (const [name, card] of [['normal', NORMAL], ['compacto', COMPACT]] as const) {
+    for (const [name, card] of [
+      ['normal', NORMAL],
+      ['compacto', COMPACT],
+      ['normal com o expediente', cardFor(false, true)]
+    ] as const) {
       it(`${max} bonecos, card ${name}: todos parados ou todos trabalhando, cada um no seu lugar`, () => {
         const idle = new Stage({ unit: U })
         idle.setCard(card, 0, max)
@@ -348,6 +371,8 @@ describe('mais de 3 bonecos', () => {
               if (!states.some((st) => st !== null)) states[0] = 'idle'
               s.setCrew(crew(...states), now)
             }
+            if (pick() < 0.004) s.celebrate((['small', 'medium', 'big', 'finale'] as const)[Math.floor(pick() * 4)], now)
+            if (pick() < 0.01) s.stretchNow(Math.floor(pick() * max), now)
             if (pick() < 0.7) arriveAll(s, now)
             s.tick(now)
             expectApart(s, card, max)
@@ -371,5 +396,177 @@ describe('mais de 3 bonecos', () => {
     s.setCard(NORMAL, 1, 3)
     expect(s.where.restIds).toEqual(['chair', 'chair2', 'perch'])
     expectApart(s, NORMAL)
+  })
+})
+
+describe('comemoração', () => {
+  const anims = (s: Stage): string[] => s.cast().map((c) => c.goal.anim)
+
+  it('quem comemora: parado o show inteiro, na cadeira ou na beirada, cada um onde está e todos juntos', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle', 'idle'])
+    const before = s.cast().map((c) => c.goal.spot)
+    expect(s.celebrate('small', 0)).toBe(true)
+    const cast = s.cast()
+    expect(cast.map((c) => c.goal.spot)).toEqual(before)
+    expect(cast.every((c) => c.goal.sync)).toBe(true)
+    expect(new Set(anims(s))).toEqual(new Set(['cheering', 'perchedCheering']))
+    s.tick(SHOW_MS.small - 1)
+    expect(anims(s).every((a) => a !== 'idle' && a !== 'perched')).toBe(true)
+    s.tick(SHOW_MS.small)
+    expect(s.celebrating).toBeNull()
+    expect(anims(s).sort()).toEqual(['idle', 'idle', 'perched'])
+  })
+
+  it('trabalhando: só os 3 primeiros segundos dos shows menores; no finale, o show inteiro', () => {
+    const s = stageWith(NORMAL, ['typing'])
+    s.celebrate('big', 0)
+    expect(anims(s)).toEqual(['cheering'])
+    expect(s.tick(WORKER_CHEER_MS)).toBe(true)
+    expect(anims(s)).toEqual(['typing'])
+    s.tick(SHOW_MS.big)
+    s.celebrate('finale', SHOW_MS.big + 1)
+    s.tick(SHOW_MS.big + 1 + WORKER_CHEER_MS + 10_000)
+    expect(anims(s)).toEqual(['cheering'])
+  })
+
+  it('com o aviso ou tonto, nunca; quem está saindo, também não', () => {
+    const s = stageWith(NORMAL, ['waving', 'dizzy', 'idle'])
+    s.setCrew(crew('waving', 'dizzy'), 1)
+    s.celebrate('finale', 2)
+    const cast = s.cast()
+    expect(cast.find((c) => c.slot === 0)!.goal.anim).toBe('waving')
+    expect(cast.find((c) => c.slot === 1)!.goal.anim).not.toBe('cheering')
+    expect(cast.find((c) => c.slot === 2)!.goal.anim).toBe('walk')
+  })
+
+  it('quem muda de estado no meio do show segue a tabela com o estado novo', () => {
+    const s = stageWith(NORMAL, ['idle'])
+    s.celebrate('medium', 0)
+    s.setCrew(crew('waving'), 1_000)
+    expect(anims(s)).toEqual(['waving'])
+    s.setCrew(crew('idle'), 5_000)
+    expect(anims(s)).toEqual(['cheering'])
+  })
+
+  it('cancela a cena em andamento e nenhuma começa enquanto durar', () => {
+    const s = stageWith(NORMAL, ['typing', 'idle'], seeded(2))
+    expect(s.play('help', 1)).toBe(true)
+    s.celebrate('big', 2)
+    expect(s.current).toBeNull()
+    for (let t = 2; t < SHOW_MS.big; t += 500) {
+      s.tick(t)
+      expect(s.current).toBeNull()
+    }
+    s.setCrew(crew('idle', 'idle'), SHOW_MS.big - 100)
+    expect(s.current).toBeNull()
+  })
+
+  it('um show menor não substitui o maior', () => {
+    const s = stageWith(NORMAL, ['idle'])
+    s.celebrate('big', 0)
+    expect(s.celebrate('small', 1)).toBe(false)
+    expect(s.celebrating).toBe('big')
+    expect(s.celebrate('finale', 2)).toBe(true)
+  })
+
+  it('no fim do finale, com dois parados, brindam (antes da cerveja, toca-aqui)', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle'])
+    s.celebrate('finale', 0)
+    s.tick(SHOW_MS.finale)
+    expect(s.current?.kind).toBe('toast')
+    const m = stageWith(NORMAL, ['idle', 'idle'])
+    m.setLife({ stretch: false, beerTime: false })
+    m.celebrate('finale', 0)
+    m.tick(SHOW_MS.finale)
+    expect(m.current?.kind).toBe('highFive')
+  })
+
+  it('sem brinde depois do finale com um só parado', () => {
+    const one = stageWith(NORMAL, ['idle', 'typing'])
+    one.celebrate('finale', 0)
+    one.tick(SHOW_MS.finale)
+    expect(one.current?.kind).not.toBe('toast')
+  })
+
+  it('com movimento reduzido, não comemora', () => {
+    const s = stageWith(NORMAL, ['idle'])
+    s.setMotion(false, 0)
+    expect(s.celebrate('finale', 0)).toBe(false)
+    expect(anims(s)).toEqual(['idle'])
+  })
+})
+
+describe('sem brinde antes da cerveja', () => {
+  it('de manhã, as cenas sorteadas nunca são o brinde', () => {
+    const s = stageWith(NORMAL, ['idle', 'idle'], seeded(9))
+    s.setLife({ stretch: false, beerTime: false })
+    for (let t = 0; t < 600_000; t += 500) {
+      s.tick(t)
+      arriveAll(s, t)
+      expect(s.current?.kind).not.toBe('toast')
+    }
+  })
+})
+
+describe('alongamento', () => {
+  const H = STRETCH_AFTER_MS
+
+  it('depois de 1 h de trabalho, alonga no lugar de descanso antes de sentar, e a conta zera', () => {
+    const s = stageWith(NORMAL, ['typing'])
+    s.setLife({ stretch: true, beerTime: true })
+    s.setCrew(crew('idle'), H)
+    expect(goalOf(s, 0)).toMatchObject({ anim: 'stretching', spot: placesFor(NORMAL).rest.chair })
+    arriveAll(s, H + 5_000)
+    s.tick(H + 5_000 + STRETCH_MS - 1)
+    expect(goalOf(s, 0).anim).toBe('stretching')
+    s.tick(H + 5_000 + STRETCH_MS)
+    expect(goalOf(s, 0).anim).not.toBe('stretching')
+    // Voltou logo a trabalhar e parou de novo: a hora de trabalho começou do zero.
+    s.setCrew(crew('typing'), H + 60_000)
+    s.setCrew(crew('idle'), H + 120_000)
+    expect(goalOf(s, 0).anim).not.toBe('stretching')
+  })
+
+  it('antes de 1 h, ou com a opção desligada, só senta', () => {
+    const s = stageWith(NORMAL, ['typing'])
+    s.setLife({ stretch: true, beerTime: true })
+    s.setCrew(crew('idle'), H - 1)
+    expect(goalOf(s, 0).anim).toBe('idle')
+    const off = stageWith(NORMAL, ['typing'])
+    off.setCrew(crew('idle'), H)
+    expect(goalOf(off, 0).anim).toBe('idle')
+  })
+
+  it('10 min parado zera a hora de trabalho; menos que isso, ela continua', () => {
+    const s = stageWith(NORMAL, ['typing'])
+    s.setLife({ stretch: true, beerTime: true })
+    s.setCrew(crew('idle'), 30 * 60_000)
+    s.setCrew(crew('typing'), 35 * 60_000)
+    s.setCrew(crew('idle'), H)
+    expect(goalOf(s, 0).anim).toBe('stretching')
+    const r = stageWith(NORMAL, ['typing'])
+    r.setLife({ stretch: true, beerTime: true })
+    r.setCrew(crew('idle'), 30 * 60_000)
+    r.setCrew(crew('typing'), 41 * 60_000)
+    r.setCrew(crew('idle'), H + 1)
+    expect(goalOf(r, 0).anim).toBe('idle')
+  })
+
+  it('um evento no meio cancela o alongamento', () => {
+    const s = stageWith(NORMAL, ['typing'])
+    s.setLife({ stretch: true, beerTime: true })
+    s.setCrew(crew('idle'), H)
+    s.setCrew(crew('reading'), H + 1_000)
+    expect(goalOf(s, 0).anim).toBe('reading')
+    s.setCrew(crew('idle'), H + 2_000)
+    expect(goalOf(s, 0).anim).toBe('idle')
+  })
+
+  it('com movimento reduzido, não alonga', () => {
+    const s = stageWith(NORMAL, ['typing'])
+    s.setLife({ stretch: true, beerTime: true })
+    s.setMotion(false, 0)
+    s.setCrew(crew('idle'), H)
+    expect(goalOf(s, 0).anim).toBe('idle')
   })
 })

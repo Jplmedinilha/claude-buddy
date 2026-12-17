@@ -12,6 +12,9 @@ export const REPO = { owner: 'Jplmedinilha', repo: 'claude-buddy' } as const
 export const releaseUrl = (version: string): string =>
   `https://github.com/${REPO.owner}/${REPO.repo}/releases/tag/v${version}`
 
+/** A lista de todas as versões (o link "Todas as versões" das novidades). */
+export const releasesUrl = (): string => `https://github.com/${REPO.owner}/${REPO.repo}/releases`
+
 /**
  * Como esta cópia recebe versões novas, decidido uma vez ao abrir:
  * - `auto`: instalada na pasta do usuário: baixa sozinha e instala ao reiniciar.
@@ -118,4 +121,19 @@ export function checkMessage(
   if (isManual(mode)) return { message: t.available(v), detail: t.availableDetail(v) }
   if (state.status === 'ready' && state.version === v) return { message: t.ready(v), detail: t.readyDetail(v) }
   return { message: t.downloading(v), detail: t.downloadingDetail(v) }
+}
+
+/** Os três números de uma versão `X.Y.Z` (com ou sem `v`). `null` = não é uma versão. */
+function semver(v: string): [number, number, number] | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(v.trim())
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** `a` é mais nova que `b`? Comparação semver simples (`0.10.0` > `0.5.0`). Texto que não é versão = `false`. */
+export function isNewer(a: string, b: string): boolean {
+  const x = semver(a)
+  const y = semver(b)
+  if (!x || !y) return false
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
 }

@@ -1,19 +1,25 @@
 import { EventEmitter } from 'node:events'
+import type { FastClock } from '../shared/clock'
 import type { BuddyState, CrewMember, MediaStatus, MeetingReading, UsageSnapshot } from '../shared/types'
 import type { UpdaterLike } from './updater'
 
 const FIVE_H = 5 * 3600_000
 const WEEK = 7 * 86_400_000
 
-/** Uso fake que oscila com o tempo e passa pela faixa vermelha (> 80%). */
+/** Uma volta da sessão fake: o uso sobe de 20% até 99% (passa pelo suor e pelo pânico) e reseta. */
+export const SESSION_CYCLE_MS = 60_000
+
+/** Uso fake: a sessão sobe até o pânico e reseta (o `resetsAt` pula para mais tarde); a semana oscila. */
 export function mockUsage(now: number): UsageSnapshot {
   const wave = (periodMs: number, phase = 0): number => (Math.sin(now / periodMs + phase) + 1) / 2
+  const lap = Math.floor(now / SESSION_CYCLE_MS)
+  const progress = (now % SESSION_CYCLE_MS) / SESSION_CYCLE_MS
   return {
     status: 'ok',
     updatedAt: now,
     fiveHour: {
-      utilization: Math.round(5 + 90 * wave(8_000)),
-      resetsAt: new Date(now - (now % FIVE_H) + FIVE_H).toISOString()
+      utilization: Math.round(20 + 79 * progress),
+      resetsAt: new Date((lap + 1) * SESSION_CYCLE_MS + FIVE_H - SESSION_CYCLE_MS).toISOString()
     },
     sevenDay: {
       utilization: Math.round(10 + 50 * wave(20_000, 1)),
@@ -135,6 +141,14 @@ export function startMock(
     clearInterval(usageTimer)
     clearInterval(crewTimer)
   }
+}
+
+/** O relógio do expediente no mock: 1 h do dia a cada minuto, começando às 7:30 de hoje (passa por tudo em ~12 min). */
+export const MOCK_CLOCK_SPEED = 60
+
+export function mockWorkdayClock(realStart: number): FastClock {
+  const d = new Date(realStart)
+  return { realStart, virtualStart: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 7, 30).getTime(), speed: MOCK_CLOCK_SPEED }
 }
 
 /** Versão que o updater falso "encontra" no modo mock. */
