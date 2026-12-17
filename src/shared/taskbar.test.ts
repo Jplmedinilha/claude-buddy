@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { ART_SIZE } from './layout'
 import {
+  chooseDisplay,
   DEFAULT_TASKBAR_H,
+  displayChoices,
   dragStrip,
   findTaskbar,
   parseFullscreenLine,
@@ -181,5 +183,42 @@ describe('parseFullscreenLine', () => {
     expect(parseFullscreenLine('fullscreen 0\r')).toBe(false)
     expect(parseFullscreenLine('meeting 1 0')).toBeNull()
     expect(parseFullscreenLine('fullscreen 2')).toBeNull()
+  })
+})
+
+describe('chooseDisplay', () => {
+  const primary = { id: 1 }
+  const other = { id: 2779098405 }
+  const displays = [primary, other]
+
+  it('usa o monitor escolhido enquanto ele está ligado', () => {
+    expect(chooseDisplay(displays, other.id, primary)).toBe(other)
+  })
+
+  it('sem escolha, ou com o escolhido desconectado, fica no principal', () => {
+    expect(chooseDisplay(displays, undefined, primary)).toBe(primary)
+    expect(chooseDisplay([primary], other.id, primary)).toBe(primary)
+  })
+})
+
+describe('displayChoices', () => {
+  const screens = [
+    { id: 10, label: ' DELL P2419H ', bounds: { x: 0, y: 0, w: 1536, h: 864 }, scaleFactor: 1.25 },
+    { id: 20, label: '', bounds: { x: -1920, y: 0, w: 1920, h: 1080 }, scaleFactor: 1 }
+  ]
+
+  it('conta da esquerda para a direita e mostra a resolução em pixels de tela', () => {
+    expect(displayChoices(screens, 10)).toEqual([
+      { id: 20, n: 1, label: '', width: 1920, height: 1080, primary: false },
+      { id: 10, n: 2, label: 'DELL P2419H', width: 1920, height: 1080, primary: true }
+    ])
+  })
+
+  it('com um em cima do outro, o de cima vem primeiro', () => {
+    const stacked = [
+      { id: 1, label: 'baixo', bounds: { x: 0, y: 0, w: 1920, h: 1080 }, scaleFactor: 1 },
+      { id: 2, label: 'cima', bounds: { x: 0, y: -1080, w: 1920, h: 1080 }, scaleFactor: 1 }
+    ]
+    expect(displayChoices(stacked, 1).map((d) => d.label)).toEqual(['cima', 'baixo'])
   })
 })

@@ -65,7 +65,8 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 ### Modo barra de tarefas
 
-- Uma janela própria, do tamanho da barra de tarefas do monitor principal, posicionada em cima dela. Nada de `SetParent` no `Shell_TrayWnd` nem de código nativo.
+- Uma janela própria, do tamanho da barra de tarefas do monitor escolhido, posicionada em cima dela. Nada de `SetParent` no `Shell_TrayWnd` nem de código nativo.
+- **Monitor da faixa:** `taskbarDisplay` guarda o `id` do monitor (o Electron dá um por monitor), escolhido na tela de configurações quando há mais de um. Sem escolha, ou com o escolhido desconectado, vale o principal (`chooseDisplay`), sem apagar a escolha. Trocar de monitor apaga o `taskbarRight`, porque ele é medido a partir da ponta da barra do outro monitor. A escala do monitor vai ao renderer em `WidgetPrefs.taskbar.scale`, porque o `devicePixelRatio` chega atrasado ao trocar para um monitor de outra escala.
 - As contas ficam em `shared/taskbar.ts` (puro, testado):
   - a barra é a faixa da tela fora da `workArea` (`findTaskbar`);
   - a escala da pixel art é inteira em pixels de tela (`stripLayout`);
@@ -182,6 +183,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.
   - O widget nunca renova, nunca loga e só envia o token para `api.anthropic.com`.
   - `fetchUsage` nunca lança exceção.
+  - A consulta usa o `net.fetch` do Electron, injetado pelo main. O `fetch` do Node não confia nos certificados do Windows: em rede corporativa que inspeciona o TLS, falha com `SELF_SIGNED_CERT_IN_CHAIN` e o card fica em "Sem conexão". Nunca desligue a verificação do TLS.
 - **Servidor de eventos:**
   - Escuta só em `127.0.0.1:4747`, rota `POST /event`.
   - Recusa `Host` diferente de localhost, qualquer `Origin`, corpo que não seja JSON e corpo maior que 4 KB.

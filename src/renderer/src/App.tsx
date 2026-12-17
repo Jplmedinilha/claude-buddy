@@ -274,6 +274,7 @@ export function App() {
           crew={shown}
           height={prefs.taskbar.height}
           roof={prefs.taskbar.roof}
+          scale={prefs.taskbar.scale}
           locked={prefs.locked}
           hideBuddy={prefs.hideBuddy}
           forceMotion={prefs.forceMotion}

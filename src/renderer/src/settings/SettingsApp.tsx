@@ -433,6 +433,7 @@ export function SettingsApp() {
   const [highlight, setHighlight] = useState(false)
   const accountId = useId()
   const maxId = useId()
+  const displayId = useId()
 
   useEffect(() => {
     const off = window.buddy.onSettings((v) => {
@@ -487,6 +488,22 @@ export function SettingsApp() {
             onChange={(value) => set({ key: 'mode', value })}
           />
         </Row>
+        {view.mode === 'taskbar' && view.displays.length > 1 ? (
+          <Row label={t.taskbarDisplay} hint={t.taskbarDisplayHint} htmlFor={displayId}>
+            <select
+              id={displayId}
+              className="select"
+              value={view.taskbarDisplay}
+              onChange={(e) => set({ key: 'taskbarDisplay', value: Number(e.target.value) })}
+            >
+              {view.displays.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {t.displayName(d.n, d.label, d.width, d.height, d.primary)}
+                </option>
+              ))}
+            </select>
+          </Row>
+        ) : null}
         <Toggle label={t.clickThrough} hint={t.clickThroughHint} checked={view.clickThrough} onChange={setBool('clickThrough')} />
         <Toggle label={t.lock} checked={view.locked} onChange={setBool('locked')} />
         <Row label={t.opacity}>

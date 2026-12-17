@@ -158,6 +158,48 @@ export function dragStrip(taskbar: TaskbarRect, size: StripSize, x: number): { b
   return { bounds, right: bounds.x - taskbar.x + size.pillRight }
 }
 
+/** Um monitor como o Electron descreve: `bounds` em DIP e a escala, para mostrar a resolução de verdade. */
+export interface ScreenDisplay {
+  id: number
+  label: string
+  bounds: Rect
+  scaleFactor: number
+}
+
+/** Um monitor na lista da tela de configurações. `n` conta da esquerda para a direita, como os monitores estão na mesa. */
+export interface DisplayChoice {
+  id: number
+  n: number
+  /** O nome do monitor que o Windows dá ("DELL P2419H"); pode vir vazio. */
+  label: string
+  /** Resolução em pixels de tela (não em DIP): é a que o usuário reconhece. */
+  width: number
+  height: number
+  primary: boolean
+}
+
+/**
+ * O monitor da faixa: o escolhido, se ainda está ligado; senão o principal. O escolhido que foi desconectado continua
+ * salvo e volta a valer quando ele voltar (como a conta salva que sumiu).
+ */
+export function chooseDisplay<T extends { id: number }>(displays: readonly T[], saved: number | undefined, primary: T): T {
+  return (saved === undefined ? undefined : displays.find((d) => d.id === saved)) ?? primary
+}
+
+/** A lista de monitores para escolher, da esquerda para a direita (empate: o de cima primeiro). */
+export function displayChoices(displays: readonly ScreenDisplay[], primaryId: number): DisplayChoice[] {
+  return [...displays]
+    .sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y)
+    .map((d, i) => ({
+      id: d.id,
+      n: i + 1,
+      label: d.label.trim(),
+      width: Math.round(d.bounds.w * d.scaleFactor),
+      height: Math.round(d.bounds.h * d.scaleFactor),
+      primary: d.id === primaryId
+    }))
+}
+
 /** Linha do PowerShell: `fullscreen 1` = um app em tela cheia (a barra de tarefas sumiu). */
 export function parseFullscreenLine(line: string): boolean | null {
   const m = /^fullscreen ([01])$/.exec(line.trim())

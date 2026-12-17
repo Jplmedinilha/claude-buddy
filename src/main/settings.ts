@@ -29,6 +29,11 @@ export interface Settings {
    * parada quando os bonecos somem). Ausente = colada à esquerda da área de notificação.
    */
   taskbarRight?: number
+  /**
+   * O `id` (do Electron) do monitor em cuja barra de tarefas a faixa fica. Ausente = o principal. Desconectado, a faixa vai
+   * para o principal, mas a escolha continua salva e volta a valer quando ele voltar.
+   */
+  taskbarDisplay?: number
   /** Pasta da conta do Claude Code escolhida na bandeja. Ausente = `~/.claude`, ou a primeira encontrada. */
   account?: string
   /** Pastas de conta fora do home, adicionadas pela bandeja ("Adicionar pasta…"). */
@@ -90,6 +95,7 @@ export function loadSettings(): Settings {
     s.extraAccounts = Array.isArray(s.extraAccounts) ? s.extraAccounts.filter((d) => typeof d === 'string' && d.length > 0) : []
     if (typeof s.account !== 'string') delete s.account
     if (typeof s.taskbarRight !== 'number' || !Number.isFinite(s.taskbarRight)) delete s.taskbarRight
+    if (!Number.isSafeInteger(s.taskbarDisplay)) delete s.taskbarDisplay
     if (typeof s.checkUpdates !== 'boolean') s.checkUpdates = DEFAULTS.checkUpdates
     if (!isLang(s.lang)) delete s.lang
     if (!THEMES.includes(s.theme)) s.theme = DEFAULTS.theme

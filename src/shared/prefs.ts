@@ -4,6 +4,7 @@ import { isLang, type Lang } from './i18n'
 import type { UpdateState } from './update'
 import { parseLife, type BuddyLife } from './life'
 import { parseWorkday, type Workday } from './workday'
+import type { DisplayChoice } from './taskbar'
 
 export const THEMES = ['system', 'dark', 'light'] as const
 /** `system` segue o tema do Windows. */
@@ -50,6 +51,8 @@ export type SettingChange =
   | { key: 'alertAt'; value: number }
   | { key: 'maxBuddies'; value: number }
   | { key: 'account'; value: string }
+  /** O `id` do monitor (do Electron) em cuja barra de tarefas a faixa fica. */
+  | { key: 'taskbarDisplay'; value: number }
   | { key: 'workday'; value: Workday }
   | { key: 'life'; value: BuddyLife }
   | { key: BoolKey; value: boolean }
@@ -85,6 +88,9 @@ export function parseSetting(raw: unknown): SettingChange | null {
       return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= BUDDY_LIMIT ? { key, value } : null
     case 'account':
       return typeof value === 'string' && value.length > 0 ? { key, value } : null
+    case 'taskbarDisplay':
+      // Se o monitor existe, quem confere é o main (a lista muda quando um monitor é ligado ou desligado).
+      return Number.isSafeInteger(value) ? { key, value: value as number } : null
     case 'workday': {
       // Conferido por inteiro: os campos dependem uns dos outros (saída depois da entrada, almoço dentro do expediente).
       const w = parseWorkday(value)
@@ -133,6 +139,10 @@ export interface SettingsView {
   life: BuddyLife
   /** O widget está na faixa da barra de tarefas: lá não há fogos ("Ver o show" mostra só a comemoração). */
   taskbar: boolean
+  /** Os monitores ligados, da esquerda para a direita. A escolha só aparece na tela com mais de um. */
+  displays: DisplayChoice[]
+  /** O `id` do monitor onde a faixa está agora (o escolhido, ou o principal se ele foi desconectado). */
+  taskbarDisplay: number
   version: string
   /** Acabou de atualizar e a tela ainda não foi aberta: as novidades ficam destacadas. */
   newsHighlight: boolean

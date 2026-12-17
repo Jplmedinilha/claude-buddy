@@ -1,4 +1,4 @@
-import { app, ipcMain, nativeTheme, Notification, powerMonitor, shell, type BrowserWindow, type Tray } from 'electron'
+import { app, ipcMain, nativeTheme, net, Notification, powerMonitor, screen, shell, type BrowserWindow, type Tray } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -10,7 +10,7 @@ import { confirmProtected, createTray, hookFile, loginItem, offerIntegration, pi
 import { createSettingsWindow, settingsBackground } from './settingsWindow'
 import { installEverywhere, integrationState, refreshHookCopy } from './integration'
 import { createMouseControl } from './mouse'
-import { createPlacement } from './placement'
+import { createPlacement, displayList, stripDisplay } from './placement'
 import { mockUpdater, mockWorkdayClock, startMock } from './mock'
 import { createUpdater, updateMode } from './updater'
 import { checkMessage, INITIAL_UPDATE, isNewer, releasesUrl, updateItems, type UpdateMode } from '../shared/update'
@@ -26,7 +26,7 @@ import {
 } from '../shared/prefs'
 import { usageAlerts, type AlertMemory } from '../shared/alerts'
 import { startEventServer } from './events'
-import { createUsagePoller, credentialsPath, freshMemory, readToken, type PollMemory } from './usage'
+import { createUsagePoller, credentialsPath, fetchUsage, freshMemory, readToken, type PollMemory } from './usage'
 import { findAccounts } from './accounts'
 import { chooseAccount, isFromAccount, normalizeDir, sameDir, type Account } from '../shared/accounts'
 import { sameCrew, SessionTracker } from '../shared/sessions'
@@ -205,6 +205,10 @@ if (!app.requestSingleInstanceLock()) {
       onUsage({ status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null, account: labelOf(acc) })
       poller = createUsagePoller({
         readToken: () => (acc ? readToken(credentialsPath(acc.dir)) : null),
+        // A rede do Chromium, não o fetch do Node: ela confia nos certificados do Windows e segue o proxy do sistema. Numa
+        // rede corporativa que inspeciona o TLS, o fetch do Node falha (SELF_SIGNED_CERT_IN_CHAIN) e o card ficava em
+        // "Sem conexão com o Claude".
+        fetchUsage: (token) => fetchUsage(token, net.fetch),
         onSnapshot: (u) => onUsage({ ...u, account: labelOf(acc) }),
         memory: acc ? memoryOf(acc) : undefined
       })
@@ -357,6 +361,16 @@ if (!app.requestSingleInstanceLock()) {
           chooseAccountDir(c.value)
           pushSettings()
           return
+        case 'taskbarDisplay': {
+          // Só um monitor ligado agora; escolher o que já está em uso não muda nada.
+          if (!screen.getAllDisplays().some((d) => d.id === c.value) || stripDisplay(settings).id === c.value) return
+          settings.taskbarDisplay = c.value
+          // A posição salva é medida a partir da ponta da barra do outro monitor: no novo, a faixa começa no lugar padrão.
+          delete settings.taskbarRight
+          saveSettings(settings)
+          applyPlacement()
+          return
+        }
         case 'clickThrough':
           settings.clickThrough = c.value
           saveSettings(settings)
@@ -433,6 +447,8 @@ if (!app.requestSingleInstanceLock()) {
         workday: settings.workday,
         life: settings.life,
         taskbar: settings.taskbar,
+        displays: displayList(),
+        taskbarDisplay: stripDisplay(settings).id,
         version: app.getVersion(),
         newsHighlight,
         updates: {
