@@ -4,8 +4,23 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import hookSource from '../../hooks/buddy-hook.js?raw'
-import { hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile, upgradeHooks } from '../../scripts/hooks.mjs'
+import guardSource from '../../hooks/buddy-guard.js?raw'
+import {
+  guardCommands,
+  hookCommand,
+  mergeGuard,
+  mergeHooks,
+  ourCommands,
+  removeGuard,
+  removeHooks,
+  renameRetrying,
+  settingsPath,
+  updateSettingsFile,
+  upgradeHooks
+} from '../../scripts/hooks.mjs'
 import { sameDir, type Account } from '../shared/accounts'
+import type { GuardKind } from '../shared/guard'
+import type { Lang } from '../shared/i18n'
 
 type Result = { changed: boolean; backup: string | null }
 
@@ -24,18 +39,15 @@ export function uninstallIntegration(settingsFile: string): Result {
   return updateSettingsFile(settingsFile, removeHooks)
 }
 
-/** A pasta da conta que vai no fim do comando do hook. `null` no comando antigo, sem a pasta. */
+/** A pasta da conta que vai no fim do comando do hook (ou do filtro). `null` no comando antigo, sem a pasta. */
 export function commandDir(command: string): string | null {
-  return /buddy-hook\.js"\s+"([^"]+)"\s*$/.exec(command)?.[1] ?? null
+  return /buddy-(?:hook|guard)\.js"\s+"([^"]+)"\s*$/.exec(command)?.[1] ?? null
 }
 
-/**
- * O hook está no settings.json? Com `configDir`, só vale o comando que leva essa pasta: um hook antigo, sem ela,
- * mandaria os eventos como se fossem de `~/.claude` e precisa ser reinstalado.
- */
-export function isIntegrationInstalled(settingsFile: string, configDir?: string): boolean {
+/** Os comandos de `pick` estão no settings.json, todos com a pasta `configDir` (se dada)? JSON inválido: não estão. */
+function installedIn(settingsFile: string, pick: (s: Record<string, unknown>) => string[], configDir?: string): boolean {
   try {
-    const commands = ourCommands(JSON.parse(readFileSync(settingsFile, 'utf8')))
+    const commands = pick(JSON.parse(readFileSync(settingsFile, 'utf8')))
     if (commands.length === 0) return false
     return !configDir || commands.every((c) => {
       const dir = commandDir(c)
@@ -45,6 +57,17 @@ export function isIntegrationInstalled(settingsFile: string, configDir?: string)
     return false
   }
 }
+
+/**
+ * O hook está no settings.json? Com `configDir`, só vale o comando que leva essa pasta: um hook antigo, sem ela,
+ * mandaria os eventos como se fossem de `~/.claude` e precisa ser reinstalado.
+ */
+export const isIntegrationInstalled = (settingsFile: string, configDir?: string): boolean =>
+  installedIn(settingsFile, ourCommands, configDir)
+
+/** O filtro de dados pessoais está no settings.json (com a pasta `configDir` no comando, se dada)? */
+export const isGuardInstalled = (settingsFile: string, configDir?: string): boolean =>
+  installedIn(settingsFile, guardCommands, configDir)
 
 /** O que aconteceu em cada conta ao ligar ou desligar a integração em todas. */
 export interface EverywhereResult {
@@ -81,19 +104,61 @@ export const uninstallEverywhere = (accounts: readonly Account[]): EverywhereRes
 export const upgradeEverywhere = (accounts: readonly Account[]): EverywhereResult =>
   everywhere(accounts, (acc) => updateSettingsFile(settingsPath(acc.dir), upgradeHooks))
 
-/** A integração (com a pasta certa no comando) está em todas as contas, em algumas ou em nenhuma. Sem contas, "nenhuma". */
-export function integrationState(accounts: readonly Account[]): 'all' | 'some' | 'none' {
-  const on = accounts.filter((acc) => isIntegrationInstalled(settingsPath(acc.dir), acc.dir)).length
+function stateOf(accounts: readonly Account[], installed: (file: string, dir: string) => boolean): 'all' | 'some' | 'none' {
+  const on = accounts.filter((acc) => installed(settingsPath(acc.dir), acc.dir)).length
   if (on === 0) return 'none'
   return on === accounts.length ? 'all' : 'some'
 }
 
-/** Depois de atualizar o app, a cópia do hook pode estar velha. Sem cópia, não faz nada. */
-export function refreshHookCopy(hookFile: string): void {
+/** A integração (com a pasta certa no comando) está em todas as contas, em algumas ou em nenhuma. Sem contas, "nenhuma". */
+export const integrationState = (accounts: readonly Account[]): 'all' | 'some' | 'none' => stateOf(accounts, isIntegrationInstalled)
+
+/** O filtro de dados pessoais está em todas as contas, em algumas ou em nenhuma. Sem contas, "nenhuma". */
+export const guardState = (accounts: readonly Account[]): 'all' | 'some' | 'none' => stateOf(accounts, isGuardInstalled)
+
+function refreshCopy(file: string, source: string): void {
   try {
-    if (existsSync(hookFile) && readFileSync(hookFile, 'utf8') !== hookSource) writeFileSync(hookFile, hookSource)
+    if (existsSync(file) && readFileSync(file, 'utf8') !== source) writeFileSync(file, source)
   } catch (err) {
-    console.warn('[integração] falha ao atualizar o hook:', err)
+    console.warn('[integração] falha ao atualizar a cópia de', file, err)
+  }
+}
+
+/** Depois de atualizar o app, a cópia do hook pode estar velha. Sem cópia, não faz nada. */
+export const refreshHookCopy = (hookFile: string): void => refreshCopy(hookFile, hookSource)
+
+/** O mesmo para o filtro de dados pessoais. */
+export const refreshGuardCopy = (guardFile: string): void => refreshCopy(guardFile, guardSource)
+
+// ---------- filtro de dados pessoais ----------
+
+/**
+ * Copia o filtro e o registra no `UserPromptSubmit` de cada conta, com a pasta dela no comando (a mesma regra da
+ * integração). Conta que falha (JSON inválido) aparece em `failed`; as outras seguem.
+ */
+export function installGuardEverywhere(accounts: readonly Account[], guardFile: string): EverywhereResult {
+  mkdirSync(dirname(guardFile), { recursive: true })
+  writeFileSync(guardFile, guardSource)
+  return everywhere(accounts, (acc) =>
+    updateSettingsFile(settingsPath(acc.dir), (s) => mergeGuard(s, hookCommand(guardFile, acc.dir)))
+  )
+}
+
+/** Tira o filtro de todas as contas; a integração e os hooks de terceiros ficam. */
+export const uninstallGuardEverywhere = (accounts: readonly Account[]): EverywhereResult =>
+  everywhere(accounts, (acc) => updateSettingsFile(settingsPath(acc.dir), removeGuard))
+
+/**
+ * Grava o que o filtro procura e em que idioma ele avisa (`buddy-guard.json`, ao lado da cópia). Lido a cada prompt:
+ * mudar os tipos vale na hora, sem regravar o settings.json das contas. Troca atômica: o hook nunca lê meio arquivo.
+ */
+export function writeGuardConfig(configFile: string, kinds: readonly GuardKind[], lang: Lang): void {
+  try {
+    mkdirSync(dirname(configFile), { recursive: true })
+    writeFileSync(`${configFile}.tmp`, JSON.stringify({ kinds, lang }))
+    renameRetrying(`${configFile}.tmp`, configFile)
+  } catch (err) {
+    console.warn('[filtro] falha ao gravar a configuração:', err)
   }
 }
 

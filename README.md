@@ -25,6 +25,7 @@ Right-click the Claude Buddy icon in the tray for the quick toggles (lock, click
 - **Buddies**: show them, maximum buddies (1 to 6, one per Claude Code session; more than 3 uses more resources), force animations, react to music (Spotify) and meetings (Teams), and their little life: video game before beer time, Friday party hat, sweat near the usage limit, party when the 5-hour session resets, nap after 10 idle minutes, stretch after an hour of work, react to clicks (needs click-through off).
 - **Workday** (off by default): your hours, days and lunch. A green bar shows how long until you go home, with fireworks and cheering at lunch and at the end of the day (not in taskbar mode, during Teams meetings or with reduced motion). Optional overtime counter in orange; it restarts from the first activity if you reopen the app.
 - **Claude Code**: which account to follow, add an account folder, turn the integration on or off.
+- **Personal data filter** (off by default): before a prompt goes to Claude, a hook checks it for a CPF or a credit card number (email and phone number are optional). If it finds one, the prompt is not sent, Claude Code tells you why, and the buddy shreds the paper. It works even with the widget closed. It checks only what you type, not the files Claude reads, and you can turn it off in your own `settings.json`: it is a safety net, not a company data-loss control.
 - **Versions**: check now, install the new version, check automatically, and what's new in this version.
 
 Click-through, taskbar mode, music and meetings start on. Your changes are saved.
@@ -38,10 +39,11 @@ The installed app checks GitHub for a new version every 6 hours, downloads it in
 - Your Claude login token is read from Claude Code's own files and sent only to `api.anthropic.com`.
 - The hook sends the widget only the event name, session id, tool name and account folder. Never file contents or commands.
 - From Spotify it reads only playing or paused; from Teams only whether the mic or camera is on. Nothing leaves your computer.
+- The personal data filter reads your prompt only on your computer. It never saves or sends it, and tells the widget only that a prompt was blocked.
 
 ## Uninstall
 
-Turn off **Claude Code integration** in Settings, then uninstall from Windows Settings → Apps.
+Turn off **Claude Code integration** and **Personal data filter** in Settings, then uninstall from Windows Settings → Apps.
 
 ---
 
@@ -67,6 +69,7 @@ Clique com o botão direito no ícone do Claude Buddy na bandeja para os atalhos
 - **Bonecos**: mostrar, máximo de bonecos (1 a 6, um por sessão do Claude Code; mais de 3 usa mais recursos), forçar animações, reagir à música (Spotify) e a reuniões (Teams), e a vidinha deles: videogame antes da hora da cerveja, chapéu de festa na sexta, suor perto do limite de uso, festa quando a sessão de 5 h reseta, cochilo depois de 10 min parado, alongamento depois de 1 h de trabalho, reação ao clique (precisa do click-through desligado).
 - **Expediente** (vem desligado): seu horário, dias e almoço. Uma barra verde mostra quanto falta para ir embora, com fogos e comemoração no almoço e na saída (não no modo barra de tarefas, em reunião no Teams nem com movimento reduzido). Contador de hora extra opcional, em laranja; ele recomeça da primeira atividade se você reabrir o app.
 - **Claude Code**: qual conta acompanhar, adicionar pasta de conta, ligar ou desligar a integração.
+- **Filtro de dados pessoais** (vem desligado): antes de o prompt ir para o Claude, um hook confere se ele tem CPF ou número de cartão (e-mail e telefone são opcionais). Se tiver, o prompt não é enviado, o Claude Code diz o motivo e o boneco tritura o papel. Funciona mesmo com o widget fechado. Confere só o que você digita, não os arquivos que o Claude lê, e dá para desligá-lo no seu próprio `settings.json`: é uma rede de proteção, não um controle corporativo contra vazamento.
 - **Versões**: procurar agora, instalar a versão nova, procurar sozinho e as novidades desta versão.
 
 Click-through, barra de tarefas, música e reuniões já vêm ligados. O que você mudar fica salvo.
@@ -80,10 +83,11 @@ O app instalado procura versão nova no GitHub a cada 6 horas, baixa em segundo 
 - O token de login do Claude é lido dos arquivos do próprio Claude Code e só vai para `api.anthropic.com`.
 - O hook manda ao widget só o nome do evento, o id da sessão, o nome da ferramenta e a pasta da conta. Nunca o conteúdo de arquivos ou comandos.
 - Do Spotify, lê só se está tocando ou pausado; do Teams, só se o microfone ou a câmera estão ligados. Nada sai do seu computador.
+- O filtro de dados pessoais lê o prompt só no seu computador. Nunca o grava nem o envia, e só avisa o widget de que um prompt foi barrado.
 
 ### Desinstalar
 
-Desligue **Integração com o Claude Code** nas Configurações do Claude Buddy e desinstale em Configurações do Windows → Aplicativos.
+Desligue **Integração com o Claude Code** e **Filtro de dados pessoais** nas Configurações do Claude Buddy e desinstale em Configurações do Windows → Aplicativos.
 
 ---
 

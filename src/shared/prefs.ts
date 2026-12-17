@@ -5,6 +5,7 @@ import type { UpdateState } from './update'
 import { parseLife, type BuddyLife } from './life'
 import { parseWorkday, type Workday } from './workday'
 import type { DisplayChoice } from './taskbar'
+import { parseGuard, type GuardPrefs } from './guard'
 
 export const THEMES = ['system', 'dark', 'light'] as const
 /** `system` segue o tema do Windows. */
@@ -55,6 +56,8 @@ export type SettingChange =
   | { key: 'taskbarDisplay'; value: number }
   | { key: 'workday'; value: Workday }
   | { key: 'life'; value: BuddyLife }
+  /** O filtro de dados pessoais: ligado e os tipos de dado que ele procura. */
+  | { key: 'guard'; value: GuardPrefs }
   | { key: BoolKey; value: boolean }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -100,6 +103,10 @@ export function parseSetting(raw: unknown): SettingChange | null {
       const l = parseLife(value)
       return l ? { key, value: l } : null
     }
+    case 'guard': {
+      const g = parseGuard(value)
+      return g ? { key, value: g } : null
+    }
   }
   return oneOf(BOOL_KEYS, key) && typeof value === 'boolean' ? { key, value } : null
 }
@@ -135,6 +142,9 @@ export interface SettingsView {
   /** A pasta da conta acompanhada agora. */
   account: string | null
   integration: 'all' | 'some' | 'none'
+  guard: GuardPrefs
+  /** Em quantas contas o filtro está instalado de fato (uma conta com o `settings.json` inválido fica de fora). */
+  guardInstalled: 'all' | 'some' | 'none'
   workday: Workday
   life: BuddyLife
   /** O widget está na faixa da barra de tarefas: lá não há fogos ("Ver o show" mostra só a comemoração). */

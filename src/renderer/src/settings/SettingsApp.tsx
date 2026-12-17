@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { BuddyLife } from '../../../shared/life'
+import { GUARD_KINDS, type GuardKind } from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
 import {
   formatMinute,
@@ -263,6 +264,34 @@ function WorkdaySection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
         <Toggle label={t.overtime} hint={t.overtimeHint} checked={draft.overtime} onChange={(overtime) => change({ ...draft, overtime })} />
       </fieldset>
     </Section>
+  )
+}
+
+/** O filtro de dados pessoais e, com ele ligado, um interruptor por tipo de dado. */
+function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+  const { guard } = view
+  const failed = guard.enabled && view.guardInstalled !== 'all' ? ` ${t.guardSome}` : ''
+  const kind = (k: GuardKind, on: boolean): GuardKind[] => GUARD_KINDS.filter((x) => (x === k ? on : guard.kinds.includes(x)))
+  return (
+    <>
+      <Toggle
+        label={t.guard}
+        hint={`${t.guardHint} ${t.guardDefaults}${failed}`}
+        checked={guard.enabled}
+        onChange={(enabled) => set({ key: 'guard', value: { ...guard, enabled } })}
+      />
+      {guard.enabled
+        ? GUARD_KINDS.map((k) => (
+            <Toggle
+              key={k}
+              label={t.guardKinds[k]}
+              hint={k === 'email' || k === 'phone' ? t.guardKindsHint : undefined}
+              checked={guard.kinds.includes(k)}
+              onChange={(on) => set({ key: 'guard', value: { ...guard, kinds: kind(k, on) } })}
+            />
+          ))
+        : null}
+    </>
   )
 }
 
@@ -587,6 +616,7 @@ export function SettingsApp() {
           checked={view.integration === 'all'}
           onChange={setBool('integration')}
         />
+        <GuardRows view={view} t={t} />
       </Section>
 
       <Updates view={view} t={t} highlight={highlight} />

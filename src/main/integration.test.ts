@@ -1,23 +1,32 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { dirname, join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
 import { EVENTS } from '../../scripts/hooks.mjs'
 import type { Account } from '../shared/accounts'
+import { DEFAULT_GUARD, GUARD_KINDS } from '../shared/guard'
 import {
   commandDir,
+  guardState,
   installEverywhere,
+  installGuardEverywhere,
   installIntegration,
   integrationState,
+  isGuardInstalled,
   isIntegrationInstalled,
+  refreshGuardCopy,
   refreshHookCopy,
   uninstallEverywhere,
+  uninstallGuardEverywhere,
   uninstallIntegration,
-  upgradeEverywhere
+  upgradeEverywhere,
+  writeGuardConfig
 } from './integration'
 
 const SONAR = { matcher: 'Read', hooks: [{ type: 'command', command: 'powershell -File sonar.ps1' }] }
 const HOOK_SOURCE = readFileSync(join(__dirname, '../../hooks/buddy-hook.js'), 'utf8')
+const GUARD_SOURCE = readFileSync(join(__dirname, '../../hooks/buddy-guard.js'), 'utf8')
 
 function setup(): { settings: string; hook: string } {
   const d = mkdtempSync(join(tmpdir(), 'buddy-integration-'))
@@ -57,7 +66,8 @@ describe('installIntegration', () => {
   })
 })
 
-describe('várias contas', () => {
+// Grava várias vezes o settings.json de duas contas (com backup): com antivírus e a suíte inteira junto, passa de 5 s.
+describe('várias contas', { timeout: 30_000 }, () => {
   function accounts(): { list: Account[]; hook: string } {
     const d = mkdtempSync(join(tmpdir(), 'buddy-contas-'))
     const list = ['.claude', '.claude-my'].map((label) => ({ dir: join(d, label), label }))
@@ -151,6 +161,7 @@ describe('commandDir', () => {
     expect(commandDir('node "C:/app/buddy-hook.js" "C:/Users/A/.claude-my"')).toBe('C:/Users/A/.claude-my')
     expect(commandDir('node "C:/app/buddy-hook.js"')).toBeNull()
     expect(commandDir('node "C:/app/outro.js" "C:/x"')).toBeNull()
+    expect(commandDir('node "C:/app/buddy-guard.js" "C:/Users/A/.claude"')).toBe('C:/Users/A/.claude')
   })
 })
 
@@ -177,5 +188,92 @@ describe('refreshHookCopy', () => {
     const p = setup()
     refreshHookCopy(p.hook)
     expect(() => readFileSync(p.hook)).toThrow()
+  })
+})
+
+// Cada teste grava várias vezes o settings.json de duas contas (com backup): devagar com a suíte inteira rodando junto.
+describe('filtro de dados pessoais nas contas', { timeout: 30_000 }, () => {
+  const created: string[] = []
+  afterAll(() => created.forEach((d) => rmSync(d, { recursive: true, force: true })))
+
+  function accounts(): { list: Account[]; guard: string; config: string } {
+    const d = mkdtempSync(join(tmpdir(), 'buddy-filtro-'))
+    created.push(d)
+    const list = ['.claude', '.claude-my'].map((label) => ({ dir: join(d, label), label }))
+    for (const acc of list) {
+      mkdirSync(acc.dir)
+      writeFileSync(join(acc.dir, 'settings.json'), JSON.stringify({ model: acc.label, hooks: { PreToolUse: [SONAR] } }))
+    }
+    return { list, guard: join(d, 'userData', 'buddy-guard.js'), config: join(d, 'userData', 'buddy-guard.json') }
+  }
+  const guardOf = (dir: string): { command: string; timeout?: number; async?: boolean }[] =>
+    (read(join(dir, 'settings.json')).hooks?.UserPromptSubmit ?? [])
+      .flatMap((g) => g.hooks)
+      .filter((h) => h.command.includes('buddy-guard.js'))
+
+  it('a lista de tipos é a mesma no hook e no app', () => {
+    const hook = createRequire(import.meta.url)('../../hooks/buddy-guard.js') as { KINDS: string[]; DEFAULT_KINDS: string[] }
+    expect(hook.KINDS).toEqual([...GUARD_KINDS])
+    expect(hook.DEFAULT_KINDS).toEqual(DEFAULT_GUARD.kinds)
+  })
+
+  it('copia o filtro e o instala síncrono em todas as contas, com a pasta de cada uma, sem tocar no resto', () => {
+    const { list, guard } = accounts()
+    const r = installGuardEverywhere(list, guard)
+    expect(r.failed).toEqual([])
+    expect(readFileSync(guard, 'utf8')).toBe(GUARD_SOURCE)
+    for (const acc of list) {
+      expect(guardOf(acc.dir)).toEqual([
+        { type: 'command', command: `node "${guard.replaceAll('\\', '/')}" "${acc.dir.replaceAll('\\', '/')}"`, timeout: 10 }
+      ])
+      expect(read(join(acc.dir, 'settings.json')).hooks?.PreToolUse).toContainEqual(SONAR)
+    }
+    expect(guardState(list)).toBe('all')
+    expect(integrationState(list)).toBe('none')
+    expect(installGuardEverywhere(list, guard).backups).toEqual([])
+  })
+
+  it('desligar a integração não tira o filtro, e desligar o filtro não tira a integração', () => {
+    const { list, guard } = accounts()
+    const hook = join(dirname(guard), 'buddy-hook.js')
+    installEverywhere(list, hook)
+    installGuardEverywhere(list, guard)
+    uninstallEverywhere(list)
+    expect(guardState(list)).toBe('all')
+    installEverywhere(list, hook)
+    uninstallGuardEverywhere(list)
+    expect(guardState(list)).toBe('none')
+    expect(integrationState(list)).toBe('all')
+    uninstallEverywhere(list)
+    for (const acc of list) {
+      expect(JSON.parse(readFileSync(join(acc.dir, 'settings.json'), 'utf8'))).toEqual({ model: acc.label, hooks: { PreToolUse: [SONAR] } })
+    }
+  })
+
+  it('uma conta com settings.json inválido aparece como falha e fica de fora', () => {
+    const { list, guard } = accounts()
+    writeFileSync(join(list[0].dir, 'settings.json'), '{ quebrado')
+    const r = installGuardEverywhere(list, guard)
+    expect(r.failed.map((f) => f.label)).toEqual(['.claude'])
+    expect(guardState(list)).toBe('some')
+    expect(isGuardInstalled(join(list[1].dir, 'settings.json'), list[1].dir)).toBe(true)
+  })
+
+  it('grava a configuração que o hook lê (tipos e idioma)', () => {
+    const { config } = accounts()
+    writeGuardConfig(config, ['cpf', 'email'], 'en')
+    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ kinds: ['cpf', 'email'], lang: 'en' })
+    const hook = createRequire(import.meta.url)('../../hooks/buddy-guard.js') as { readConfig(f: string): unknown }
+    expect(hook.readConfig(config)).toEqual({ kinds: ['cpf', 'email'], lang: 'en' })
+  })
+
+  it('atualiza uma cópia antiga do filtro, e não cria cópia que não existia', () => {
+    const { guard } = accounts()
+    refreshGuardCopy(guard)
+    expect(() => readFileSync(guard)).toThrow()
+    installGuardEverywhere([], guard)
+    writeFileSync(guard, '// versão antiga')
+    refreshGuardCopy(guard)
+    expect(readFileSync(guard, 'utf8')).toBe(GUARD_SOURCE)
   })
 })

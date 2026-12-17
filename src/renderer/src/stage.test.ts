@@ -151,9 +151,11 @@ describe.each([
     if (!s.current) expect(goalOf(s, 1).spot).toEqual(home)
   })
 
-  it('nunca um em cima do outro, em qualquer sequência (sorteio com semente)', () => {
+  // 40 sequências de 4 min cada: com a suíte inteira rodando junto, passa de 5 s.
+  it('nunca um em cima do outro, em qualquer sequência (sorteio com semente)', { timeout: 30_000 }, () => {
     const kinds = new Set<SceneKind>()
-    for (let seed = 1; seed <= 25; seed++) {
+    // Sementes suficientes para todas as cenas acontecerem (cada estado novo muda as sequências sorteadas).
+    for (let seed = 1; seed <= 40; seed++) {
       const pick = seeded(seed * 7919)
       const s = new Stage({ unit: U, rng: seeded(seed) })
       s.setCard(card, 0)

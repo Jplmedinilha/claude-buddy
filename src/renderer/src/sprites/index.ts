@@ -11,6 +11,7 @@ import { delegating } from './delegating'
 import { carrying } from './carrying'
 import { waving } from './waving'
 import { dizzy } from './dizzy'
+import { shredding } from './shredding'
 import { perched } from './perched'
 import { helping, highFive, holding, patting, toasting } from './scenes'
 import { gaming, perchedGaming } from './gaming'
@@ -47,6 +48,7 @@ export const ANIMATIONS: Record<AnimName, Animation> = {
   carrying,
   waving,
   dizzy,
+  shredding,
   perched,
   helping,
   holding,

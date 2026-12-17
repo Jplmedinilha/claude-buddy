@@ -1,8 +1,18 @@
 import { DEFAULT_MAX_BUDDIES } from './prefs'
-import { HOOK_EVENTS, type BuddyState, type CrewMember, type HookEvent } from './types'
+import { GUARD_EVENT, HOOK_EVENTS, type BuddyState, type CrewMember, type HookEvent } from './types'
 
 /** Sessão sem eventos por este tempo conta como parada (o Claude Code não avisa quando o usuário interrompe). */
 export const IDLE_AFTER_MS = 3 * 60 * 1000
+/**
+ * Quanto o boneco tritura o prompt barrado pelo filtro de dados pessoais. Depois disso descansa: o Claude Code não manda
+ * nenhum evento depois de um prompt barrado.
+ */
+export const SHRED_MS = 8_000
+/**
+ * O `UserPromptSubmit` do `buddy-hook.js` roda junto com o filtro e pode chegar depois do bloqueio. Até este tempo depois
+ * de um bloqueio, ele é o mesmo prompt barrado e não tira o boneco da fragmentadora.
+ */
+export const BLOCK_RACE_MS = 3_000
 /** Sessão sem eventos por este tempo conta como fechada (terminal fechado sem `SessionEnd`): o boneco vai embora. */
 export const GONE_AFTER_MS = 30 * 60 * 1000
 
@@ -36,7 +46,8 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 export function parseHookEvent(json: unknown): HookEvent | null {
   if (typeof json !== 'object' || json === null) return null
   const { hook_event_name, session_id, tool_name, config_dir } = json as Record<string, unknown>
-  if (!HOOK_EVENTS.includes(hook_event_name as HookEvent['hook_event_name']) || !isId(session_id)) return null
+  const known = HOOK_EVENTS.includes(hook_event_name as (typeof HOOK_EVENTS)[number]) || hook_event_name === GUARD_EVENT
+  if (!known || !isId(session_id)) return null
   if (tool_name !== undefined && !isId(tool_name)) return null
   if (hook_event_name === 'PreToolUse' && tool_name === undefined) return null
   const dirOk = typeof config_dir === 'string' && config_dir.length > 0 && config_dir.length <= MAX_DIR
@@ -85,6 +96,7 @@ export class SessionTracker {
 
   apply(e: HookEvent, now: number): void {
     const prev = this.sessions.get(e.session_id)
+    if (e.hook_event_name === 'UserPromptSubmit' && prev?.state === 'shredding' && now - prev.at < BLOCK_RACE_MS) return
     const state = this.next(e, prev)
     if (state === null) return
     if (e.hook_event_name === 'SessionEnd') return this.remove(e.session_id)
@@ -95,12 +107,14 @@ export class SessionTracker {
     s.slot ??= this.freeSlot() ?? this.bump()
   }
 
-  /** Os bonequinhos agora: sessões paradas há 3 min ficam em idle; há 30 min, vão embora. */
+  /** Os bonequinhos agora: sessões paradas há 3 min ficam em idle; há 30 min, vão embora. A fragmentadora dura 8 s. */
   crew(now: number): CrewMember[] {
     for (const [id, s] of this.sessions) if (now - s.at >= GONE_AFTER_MS) this.remove(id)
     const crew: CrewMember[] = []
     for (const s of this.sessions.values()) {
-      if (s.slot !== null) crew.push({ slot: s.slot, state: now - s.at >= IDLE_AFTER_MS ? 'idle' : s.state })
+      if (s.slot === null) continue
+      const rested = now - s.at >= IDLE_AFTER_MS || (s.state === 'shredding' && now - s.at >= SHRED_MS)
+      crew.push({ slot: s.slot, state: rested ? 'idle' : s.state })
     }
     crew.sort((a, b) => a.slot - b.slot)
     return crew.length > 0 ? crew : [{ slot: this.lastSlot, state: 'idle' }]
@@ -154,6 +168,8 @@ export class SessionTracker {
         return 'waving'
       case 'StopFailure':
         return 'dizzy'
+      case GUARD_EVENT:
+        return 'shredding'
       case 'Stop':
       case 'SessionEnd':
         return 'idle'

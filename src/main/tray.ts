@@ -8,10 +8,13 @@ import { join } from 'node:path'
 import type { Account } from '../shared/accounts'
 import { hasCredentials } from './accounts'
 import type { Settings } from './settings'
-import { hasNode, installEverywhere, uninstallEverywhere } from './integration'
+import { hasNode, installEverywhere, installGuardEverywhere, uninstallEverywhere, uninstallGuardEverywhere } from './integration'
 
 /** Cópia do hook que o Claude Code executa (caminho fixo, também na versão portátil). */
 export const hookFile = (): string => join(app.getPath('userData'), 'buddy-hook.js')
+/** Cópia do filtro de dados pessoais, e ao lado dela o que ele procura (`buddy-guard.json`, lido a cada prompt). */
+export const guardFile = (): string => join(app.getPath('userData'), 'buddy-guard.js')
+export const guardConfigFile = (): string => join(app.getPath('userData'), 'buddy-guard.json')
 
 /** Na versão portátil o exe roda de uma pasta temporária: o Windows precisa abrir o exe original. */
 export const loginItem = (): { path?: string } =>
@@ -40,6 +43,24 @@ export function toggleIntegration(on: boolean, accounts: readonly Account[], t: 
     message: t.integrationDone(on, done.join(', ')),
     detail: `${t.integrationRestart}${backups}`
   })
+}
+
+/**
+ * Liga ou desliga o filtro de dados pessoais em todas as contas. Devolve se ele ficou ligado: sem contas ou sem o Node,
+ * não liga. Conta que falha (settings.json inválido) aparece numa caixa; as outras ficam com o filtro.
+ */
+export function toggleGuard(on: boolean, accounts: readonly Account[], t: Strings): boolean {
+  if (on && accounts.length === 0) {
+    dialog.showErrorBox(t.noAccountsTitle, t.noAccountsText)
+    return false
+  }
+  if (on && !hasNode()) {
+    dialog.showErrorBox(t.noNodeTitle, t.noNodeText)
+    return false
+  }
+  const r = on ? installGuardEverywhere(accounts, guardFile()) : uninstallGuardEverywhere(accounts)
+  if (r.failed.length > 0) dialog.showErrorBox(t.guardFailedTitle, r.failed.map((f) => `${f.label}: ${f.message}`).join('\n\n'))
+  return on
 }
 
 let offering = false

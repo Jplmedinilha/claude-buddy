@@ -43,6 +43,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 | `src/renderer/src` | Card de uso, bonequinhos (canvas), palco (`stage.ts`), mundo onde eles andam (`world.ts`), webcam da reunião, painel de debug. `settings/` é a tela de configurações |
 | `src/shared` | Tipos e lógica pura usados pelo main, pelo renderer e pelos testes |
 | `hooks/buddy-hook.js` | O hook que o Claude Code executa |
+| `hooks/buddy-guard.js` | O filtro de dados pessoais: hook `UserPromptSubmit` síncrono que barra o prompt |
 | `scripts/hooks.mjs` | Merge idempotente no `settings.json` de uma conta (`install` ou `uninstall`, com a pasta opcional). Usado pelo npm **e** pelo main |
 | `docs/superpowers/` | Specs (`specs/AAAA-MM-DD-<tema>-design.md`) e planos (`plans/AAAA-MM-DD-<tema>.md`) de cada funcionalidade |
 
@@ -113,6 +114,21 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - **Bandeja montada a cada abertura** (`popUpContextMenu` no clique direito): a lista de contas e o estado da integração sempre atuais. A integração só conta como instalada numa conta se o comando leva a pasta dela (`commandDir`).
 - O main procura contas a cada 30 s e a cada abertura do menu. Conta que aparece com a integração ligada em todas as outras ganha o hook. A pasta salva que sumiu não apaga a preferência.
 
+### Filtro de dados pessoais
+
+- Spec: `docs/superpowers/specs/2026-12-17-filtro-dados-pessoais-design.md`.
+- **Tudo no hook:** `hooks/buddy-guard.js` detecta sozinho (CPF, cartão, e-mail, telefone), sem rede e sem o app aberto.
+  Achou: stderr com o tipo (nunca o valor), `POST /event` com `PromptBlocked` e código 2. O widget só anima.
+- **Na dúvida, bloqueia:** entrada estranha ou erro saem com 2. Só o timeout do Claude Code (10 s) deixa o prompt passar.
+- **Os tipos ligados e o idioma** ficam em `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido a cada
+  prompt. Mudar um tipo não regrava o `settings.json` das contas.
+- **Registro à parte da integração:** `mergeGuard`/`removeGuard`/`guardCommands` em `scripts/hooks.mjs` reconhecem
+  `buddy-guard.js`; os do `buddy-hook.js` não mexem nele. **Nunca** ponha `async` no filtro: o Claude Code precisa esperar.
+- A lista de tipos existe no hook (`KINDS`) e em `shared/guard.ts` (`GUARD_KINDS`). `integration.test.ts` confere que são
+  iguais.
+- `PromptBlocked` é o `GUARD_EVENT` (`shared/types.ts`), fora de `HOOK_EVENTS`/`EVENTS`. Vira `shredding` por `SHRED_MS`.
+  Um `UserPromptSubmit` da mesma sessão até `BLOCK_RACE_MS` depois é o do `buddy-hook.js` chegando atrasado: ignorado.
+
 ### Expediente e vida dos bonecos
 
 - **Regras puras em `shared/`:** `workday.ts` (horário, fases, marcos dos fogos, hora extra, textos da barra), `life.ts` (`BuddyLife`, `restAnim`, sexta-feira, lanterna), `mood.ts` (suor, pânico, reset da sessão) e `clock.ts` (o relógio acelerado do mock e os deslocamentos do debug). As preferências `workday` e `life` são objetos inteiros validados por `parseWorkday`/`parseLife`.
@@ -182,6 +198,10 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
     antigo, sem o `async`, é atualizado ao abrir o app e quando aparece uma conta (`upgradeEverywhere`), sem mudar o comando.
   - Repassa só `hook_event_name`, `session_id`, `tool_name` e `config_dir` (o argumento do comando, a pasta da conta). Nunca o `tool_input`.
   - O main embute o hook via `?raw` e copia para `%APPDATA%\claude-buddy\buddy-hook.js`.
+- **Filtro (`hooks/buddy-guard.js`):**
+  - CommonJS e sem dependências, como o outro hook. Nunca escreve em stdout.
+  - O prompt nunca é gravado, logado nem enviado; ao widget vão só o evento, a sessão e a pasta da conta.
+  - Regras sem backtracking catastrófico: há teste de 1 MB em menos de 1 s.
 - **Token:**
   - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.
   - O widget nunca renova, nunca loga e só envia o token para `api.anthropic.com`.

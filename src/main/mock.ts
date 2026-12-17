@@ -40,7 +40,8 @@ export const CYCLE: Cycle = [
   ['hammering', 6_000],
   ['carrying', 6_000],
   ['waving', 6_000],
-  ['dizzy', 6_000]
+  ['dizzy', 6_000],
+  ['shredding', 8_000]
 ]
 
 /** 2ª sessão: chega logo e alterna trabalho e descanso, para dar brinde, toca-aqui e ajuda no computador. */

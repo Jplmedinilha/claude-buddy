@@ -14,7 +14,8 @@ export const BUDDY_STATES = [
   'delegating',
   'carrying',
   'waving',
-  'dizzy'
+  'dizzy',
+  'shredding'
 ] as const
 export type BuddyState = (typeof BUDDY_STATES)[number]
 
@@ -30,9 +31,15 @@ export const HOOK_EVENTS = [
   'SessionEnd'
 ] as const
 
+/**
+ * O filtro de dados pessoais (`hooks/buddy-guard.js`) barrou um prompt. Não é um evento do Claude Code: fica fora de
+ * `HOOK_EVENTS` (e de `EVENTS` em `scripts/hooks.mjs`), mas chega pelo mesmo `/event`.
+ */
+export const GUARD_EVENT = 'PromptBlocked'
+
 /** O que o main guarda de cada evento: só o necessário para escolher a animação. */
 export interface HookEvent {
-  hook_event_name: (typeof HOOK_EVENTS)[number]
+  hook_event_name: (typeof HOOK_EVENTS)[number] | typeof GUARD_EVENT
   session_id: string
   tool_name?: string
   /** Pasta da conta do Claude Code que mandou o evento. Ausente (hook antigo) = `~/.claude`. */

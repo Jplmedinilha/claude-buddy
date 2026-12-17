@@ -67,8 +67,8 @@ interface Member {
   idleSince: number
 }
 
-/** O aviso e o tonto vencem a festa. */
-const NO_PARTY: readonly BuddyState[] = ['waving', 'dizzy']
+/** O aviso, o tonto e o prompt barrado pelo filtro vencem a festa. */
+const NO_PARTY: readonly BuddyState[] = ['waving', 'dizzy', 'shredding']
 
 /** Velocidade a pé, em pixels de arte por segundo (a mesma do palco do card: 70 px/s na escala 3). */
 const WALK_ART_PER_S = 23

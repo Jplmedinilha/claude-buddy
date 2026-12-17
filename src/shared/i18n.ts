@@ -148,6 +148,16 @@ const pt = {
   integrationAll: 'Ligada em todas as contas',
   integrationSome: 'Ligada só em algumas contas',
   integrationNone: 'Desligada',
+  guard: 'Filtro de dados pessoais',
+  guardHint:
+    'Antes de o prompt ir para o Claude, um hook confere se ele tem dado pessoal. Se tiver, o prompt não sai do ' +
+    'computador e o boneco tritura o papel. Confere só o texto digitado, não os arquivos que o Claude lê.',
+  guardDefaults:
+    'Vem desligado. Ligado, procura CPF e cartão. E-mail e telefone ficam desligados porque aparecem demais em código.',
+  guardSome: 'Não deu para ligar em todas as contas (settings.json inválido em alguma).',
+  guardKinds: { cpf: 'CPF', card: 'Cartão de crédito', email: 'E-mail', phone: 'Telefone' },
+  guardKindsHint: 'Aparece muito em código e dados de teste: ligue só se precisar.',
+  guardFailedTitle: 'Não deu para alterar o filtro de dados pessoais em todas as contas',
   version: (v: string): string => `Versão ${v}`,
   updatesHint: 'Procura no GitHub a cada 6 horas e instala quando o app fecha.',
   alertTitle: 'Uso do Claude',
@@ -332,6 +342,17 @@ const en: Strings = {
   integrationAll: 'On in every account',
   integrationSome: 'On in some accounts only',
   integrationNone: 'Off',
+  guard: 'Personal data filter',
+  guardHint:
+    'Before a prompt goes to Claude, a hook checks it for personal data. If it finds any, the prompt never leaves this ' +
+    "computer and the buddy shreds the paper. It checks only the text you type, not the files Claude reads.",
+  guardDefaults:
+    'Off by default. When on, it looks for CPF and credit card numbers. Email and phone number stay off because they ' +
+    'show up too often in code.',
+  guardSome: 'Could not turn it on in every account (invalid settings.json in one of them).',
+  guardKinds: { cpf: 'CPF', card: 'Credit card', email: 'Email', phone: 'Phone number' },
+  guardKindsHint: 'Shows up a lot in code and test data: turn it on only if you need to.',
+  guardFailedTitle: 'Could not change the personal data filter in every account',
   version: (v) => `Version ${v}`,
   updatesHint: 'Checks GitHub every 6 hours and installs when the app quits.',
   alertTitle: 'Claude usage',

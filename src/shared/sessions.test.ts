@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { GONE_AFTER_MS, IDLE_AFTER_MS, parseHookEvent, sameCrew, SessionTracker, toolToState } from './sessions'
+import {
+  BLOCK_RACE_MS,
+  GONE_AFTER_MS,
+  IDLE_AFTER_MS,
+  parseHookEvent,
+  sameCrew,
+  SessionTracker,
+  SHRED_MS,
+  toolToState
+} from './sessions'
 import type { HookEvent } from './types'
 
 const ev = (hook_event_name: HookEvent['hook_event_name'], session_id = 'a', tool_name?: string): HookEvent => ({
@@ -61,6 +70,58 @@ describe('parseHookEvent', () => {
     ['PreToolUse sem ferramenta', { hook_event_name: 'PreToolUse', session_id: 's' }]
   ])('recusa %s', (_why, json) => {
     expect(parseHookEvent(json)).toBeNull()
+  })
+  it('aceita o aviso do filtro de dados pessoais (PromptBlocked), que não é evento do Claude Code', () => {
+    expect(parseHookEvent({ hook_event_name: 'PromptBlocked', session_id: 's1', config_dir: 'C:/x/.claude' })).toEqual({
+      hook_event_name: 'PromptBlocked',
+      session_id: 's1',
+      tool_name: undefined,
+      config_dir: 'C:/x/.claude'
+    })
+  })
+})
+
+describe('SessionTracker: prompt barrado pelo filtro', () => {
+  const states = (t: SessionTracker, now: number): Record<number, string> =>
+    Object.fromEntries(t.crew(now).map((m) => [m.slot, m.state]))
+
+  it('o boneco tritura por SHRED_MS e volta a descansar', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PromptBlocked'), 1_000)
+    expect(states(t, 1_000)).toEqual({ 0: 'shredding' })
+    expect(states(t, 1_000 + SHRED_MS - 1)).toEqual({ 0: 'shredding' })
+    expect(states(t, 1_000 + SHRED_MS)).toEqual({ 0: 'idle' })
+  })
+
+  it('o UserPromptSubmit do mesmo prompt, chegando depois do bloqueio, não tira o boneco da fragmentadora', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PromptBlocked'), 1_000)
+    t.apply(ev('UserPromptSubmit'), 1_000 + BLOCK_RACE_MS - 1)
+    expect(states(t, 1_000 + BLOCK_RACE_MS)).toEqual({ 0: 'shredding' })
+    expect(states(t, 1_000 + SHRED_MS)).toEqual({ 0: 'idle' })
+  })
+
+  it('chegando antes, o bloqueio vence; depois da janela, um prompt novo volta a pensar', () => {
+    const t = new SessionTracker()
+    t.apply(ev('UserPromptSubmit'), 1_000)
+    t.apply(ev('PromptBlocked'), 1_010)
+    expect(states(t, 1_010)).toEqual({ 0: 'shredding' })
+    t.apply(ev('UserPromptSubmit'), 1_010 + BLOCK_RACE_MS)
+    expect(states(t, 1_010 + BLOCK_RACE_MS)).toEqual({ 0: 'thinking' })
+  })
+
+  it('outro evento da sessão vale na hora (ela voltou a trabalhar)', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PromptBlocked'), 1_000)
+    t.apply(ev('PreToolUse', 'a', 'Read'), 1_500)
+    expect(states(t, 1_500)).toEqual({ 0: 'reading' })
+  })
+
+  it('a janela vale só para a sessão barrada', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PromptBlocked', 'a'), 1_000)
+    t.apply(ev('UserPromptSubmit', 'b'), 1_100)
+    expect(states(t, 1_100)).toEqual({ 0: 'shredding', 1: 'thinking' })
   })
 })
 

@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLang, type Lang } from '../shared/i18n'
 import { DEFAULT_LIFE, parseLife, type BuddyLife } from '../shared/life'
+import { DEFAULT_GUARD, parseGuard, type GuardPrefs } from '../shared/guard'
 import { DEFAULT_WORKDAY, parseWorkday, type Workday } from '../shared/workday'
 import { ALERT_LEVELS, clampBuddies, DEFAULT_ALERT, DEFAULT_MAX_BUDDIES, OPACITIES, THEMES, type Theme } from '../shared/prefs'
 
@@ -54,6 +55,8 @@ export interface Settings {
   workday: Workday
   /** Videogame, cerveja, chapéu, suor, festa no reset, cochilo, alongamento e clique. */
   life: BuddyLife
+  /** O filtro de dados pessoais (`hooks/buddy-guard.js`): ligado em todas as contas e o que ele procura. */
+  guard: GuardPrefs
   /** A última versão cujas novidades foram mostradas. Ausente num arquivo antigo = veio de uma versão anterior. */
   lastSeenVersion?: string
 }
@@ -79,7 +82,8 @@ const DEFAULTS: Settings = {
   notify: false,
   maxBuddies: DEFAULT_MAX_BUDDIES,
   workday: DEFAULT_WORKDAY,
-  life: DEFAULT_LIFE
+  life: DEFAULT_LIFE,
+  guard: DEFAULT_GUARD
 }
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
@@ -106,6 +110,7 @@ export function loadSettings(): Settings {
     // Inválido ou ausente vira o padrão; com o almoço ou o videogame desligados, os horários continuam guardados.
     s.workday = parseWorkday(s.workday) ?? DEFAULT_WORKDAY
     s.life = parseLife(s.life) ?? DEFAULT_LIFE
+    s.guard = parseGuard(s.guard) ?? DEFAULT_GUARD
     if (typeof s.lastSeenVersion !== 'string') delete s.lastSeenVersion
     return s
   } catch {

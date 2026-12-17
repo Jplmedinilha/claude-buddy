@@ -85,8 +85,8 @@ export const WORKER_CHEER_MS = 3_000
 export const REST_RESET_MS = 10 * 60_000
 /** Trabalhando há pelo menos isso, ele se alonga antes de sentar. */
 export const STRETCH_AFTER_MS = 60 * 60_000
-/** O aviso e o tonto vencem a festa. */
-const NO_PARTY: readonly BuddyState[] = ['waving', 'dizzy']
+/** O aviso, o tonto e o prompt barrado pelo filtro vencem a festa. */
+const NO_PARTY: readonly BuddyState[] = ['waving', 'dizzy', 'shredding']
 
 /** Trecho ocupado por `bounds` com a origem em `x` (em pixels de arte vezes `unit`). */
 export function spanAt(bounds: Bounds, spot: Spot, flip: boolean, unit: number): Span {

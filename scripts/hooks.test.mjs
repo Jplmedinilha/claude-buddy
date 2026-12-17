@@ -1,8 +1,23 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { EVENTS, hasHooks, hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile, upgradeHooks } from './hooks.mjs'
+import {
+  EVENTS,
+  GUARD_TIMEOUT_S,
+  guardCommands,
+  hasHooks,
+  hookCommand,
+  mergeGuard,
+  mergeHooks,
+  ourCommands,
+  removeGuard,
+  removeHooks,
+  renameRetrying,
+  settingsPath,
+  updateSettingsFile,
+  upgradeHooks
+} from './hooks.mjs'
 
 const CMD = 'node "C:/app/hooks/buddy-hook.js"'
 const SONAR = { matcher: 'Read', hooks: [{ type: 'command', command: 'powershell -File sonar.ps1', timeout: 60 }] }
@@ -127,6 +142,75 @@ describe('ourCommands', () => {
     const cmds = ourCommands(mergeHooks(third(), CMD))
     expect(cmds).toHaveLength(EVENTS.length)
     expect(new Set(cmds)).toEqual(new Set([CMD]))
+  })
+})
+
+describe('filtro de dados pessoais (mergeGuard, removeGuard, guardCommands)', () => {
+  const GUARD = 'node "C:/app/buddy-guard.js" "C:/Users/ana/.claude"'
+
+  it('põe um hook síncrono só no UserPromptSubmit, sem mexer no resto', () => {
+    const out = mergeGuard(third(), GUARD)
+    expect(out.model).toBe('opus')
+    expect(out.hooks.PreToolUse).toEqual([SONAR])
+    expect(out.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: 'command', command: GUARD, timeout: GUARD_TIMEOUT_S }] }])
+    expect(guardCommands(out)).toEqual([GUARD])
+  })
+  it('é idempotente e troca o caminho antigo', () => {
+    const once = mergeGuard(third(), GUARD)
+    expect(mergeGuard(once, GUARD)).toEqual(once)
+    expect(guardCommands(mergeGuard(mergeGuard({}, 'node "D:/velho/buddy-guard.js"'), GUARD))).toEqual([GUARD])
+  })
+  it('convive com a integração: um não instala nem tira o outro', () => {
+    const both = mergeGuard(mergeHooks(third(), CMD), GUARD)
+    expect(ourCommands(both)).toHaveLength(EVENTS.length)
+    expect(guardCommands(both)).toEqual([GUARD])
+    expect(upgradeHooks(both).hooks.UserPromptSubmit.at(-1).hooks[0].async).toBeUndefined()
+    expect(guardCommands(removeHooks(both))).toEqual([GUARD])
+    expect(removeGuard(both)).toEqual(mergeHooks(third(), CMD))
+    expect(removeGuard(mergeGuard(third(), GUARD))).toEqual(third())
+  })
+  it('aguenta settings sem hooks ou quebrado', () => {
+    expect(guardCommands({ hooks: 'quebrado' })).toEqual([])
+    expect(removeGuard({})).toEqual({})
+  })
+})
+
+describe('renameRetrying', () => {
+  const locked = (code) => Object.assign(new Error(code), { code })
+
+  it('tenta de novo enquanto o arquivo está preso (EPERM do antivírus) e troca quando ele solta', () => {
+    let calls = 0
+    renameRetrying('a.tmp', 'a', () => {
+      if (++calls < 3) throw locked('EPERM')
+    })
+    expect(calls).toBe(3)
+  })
+  it('desiste depois de algumas tentativas e apaga o temporário, sem tocar no destino', () => {
+    const d = mkdtempSync(join(tmpdir(), 'buddy-rename-'))
+    try {
+      writeFileSync(join(d, 'a.tmp'), 'novo')
+      writeFileSync(join(d, 'a'), 'velho')
+      let calls = 0
+      const rename = () => {
+        calls++
+        throw locked('EBUSY')
+      }
+      expect(() => renameRetrying(join(d, 'a.tmp'), join(d, 'a'), rename)).toThrow('EBUSY')
+      expect(calls).toBe(10)
+      expect(readdirSync(d)).toEqual(['a'])
+      expect(readFileSync(join(d, 'a'), 'utf8')).toBe('velho')
+    } finally {
+      rmSync(d, { recursive: true, force: true })
+    }
+  })
+  it('outro erro não é tentado de novo', () => {
+    let calls = 0
+    const rename = () => {
+      calls++
+      throw locked('ENOENT')
+    }
+    expect(() => renameRetrying('nao-existe.tmp', 'x', rename)).toThrow('ENOENT')
+    expect(calls).toBe(1)
   })
 })
 

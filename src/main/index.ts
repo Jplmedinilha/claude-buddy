@@ -6,9 +6,28 @@ import { dirname, join } from 'node:path'
 import type { CrewMember, MediaStatus, MeetingReading, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../shared/types'
 import { hadSettingsFile, loadSettings, saveSettings } from './settings'
 import { createWindow } from './window'
-import { confirmProtected, createTray, hookFile, loginItem, offerIntegration, pickAccountFolder, toggleIntegration } from './tray'
+import {
+  confirmProtected,
+  createTray,
+  guardConfigFile,
+  guardFile,
+  hookFile,
+  loginItem,
+  offerIntegration,
+  pickAccountFolder,
+  toggleGuard,
+  toggleIntegration
+} from './tray'
 import { createSettingsWindow, settingsBackground } from './settingsWindow'
-import { installEverywhere, integrationState, refreshHookCopy, upgradeEverywhere } from './integration'
+import {
+  guardState,
+  installEverywhere,
+  installGuardEverywhere,
+  integrationState,
+  refreshHookCopy,
+  upgradeEverywhere,
+  writeGuardConfig
+} from './integration'
 import { createMouseControl } from './mouse'
 import { createPlacement, displayList, stripDisplay } from './placement'
 import { mockUpdater, mockWorkdayClock, startMock } from './mock'
@@ -29,7 +48,8 @@ import { startEventServer } from './events'
 import { createUsagePoller, credentialsPath, fetchUsage, freshMemory, readToken, type PollMemory } from './usage'
 import { findAccounts } from './accounts'
 import { chooseAccount, isFromAccount, normalizeDir, sameDir, type Account } from '../shared/accounts'
-import { sameCrew, SessionTracker } from '../shared/sessions'
+import { sameCrew, SessionTracker, SHRED_MS } from '../shared/sessions'
+import { GUARD_EVENT } from '../shared/types'
 import { HEADPHONES_GRACE_MS, MusicTracker } from '../shared/music'
 import { MEETING_GRACE_MS, MeetingTracker } from '../shared/meeting'
 import { startMediaWatcher, type WatchFlags } from './media'
@@ -226,6 +246,17 @@ if (!app.requestSingleInstanceLock()) {
     const upgradeHooksIn = (list: readonly Account[]): void => {
       for (const f of upgradeEverywhere(list).failed) console.warn('[contas] falha ao atualizar o hook em', f.label)
     }
+    /**
+     * Com o filtro ligado, ele precisa estar em todas as contas (e na versão deste app). Idempotente: conta já certa não é
+     * regravada nem ganha backup.
+     */
+    const ensureGuardIn = (list: readonly Account[]): void => {
+      if (!settings.guard.enabled || list.length === 0) return
+      for (const f of installGuardEverywhere(list, guardFile()).failed) console.warn('[filtro] falha ao instalar em', f.label)
+    }
+    const writeGuard = (): void => {
+      if (settings.guard.enabled) writeGuardConfig(guardConfigFile(), settings.guard.kinds, lang())
+    }
     const syncAccounts = (): void => {
       const before = accounts
       accounts = findAccounts(homedir(), settings.extraAccounts)
@@ -236,6 +267,7 @@ if (!app.requestSingleInstanceLock()) {
         for (const f of installEverywhere(added, hookFile()).failed) console.warn('[contas] falha ao instalar o hook em', f.label)
       }
       upgradeHooksIn(added)
+      ensureGuardIn(added)
       // A pasta salva sumiu: segue a primeira disponível, sem apagar a preferência (ela volta quando a pasta voltar).
       const chosen = chooseAccount(accounts, settings.account, DEFAULT_DIR)
       if (!sameAccount(chosen, active)) switchTo(chosen)
@@ -247,6 +279,8 @@ if (!app.requestSingleInstanceLock()) {
     }
     accounts = findAccounts(homedir(), settings.extraAccounts)
     upgradeHooksIn(accounts)
+    writeGuard()
+    ensureGuardIn(accounts)
     active = chooseAccount(accounts, settings.account, DEFAULT_DIR)
     syncIntegration()
     startPoller()
@@ -336,6 +370,8 @@ if (!app.requestSingleInstanceLock()) {
       switch (c.key) {
         case 'lang':
           settings.lang = c.value
+          // O filtro avisa no idioma do app.
+          writeGuard()
           break
         case 'theme':
           settings.theme = c.value
@@ -418,6 +454,20 @@ if (!app.requestSingleInstanceLock()) {
           syncIntegration()
           pushSettings()
           return
+        case 'guard': {
+          let enabled = c.value.enabled
+          if (enabled !== settings.guard.enabled) {
+            syncAccounts()
+            // Sem contas ou sem o Node, não liga (a caixa de erro explica).
+            enabled = toggleGuard(enabled, accounts, t)
+          }
+          settings.guard = { ...c.value, enabled }
+          saveSettings(settings)
+          // Os tipos valem no próximo prompt: o hook lê a configuração a cada vez.
+          writeGuard()
+          pushSettings()
+          return
+        }
         default:
           settings[c.key] = c.value
       }
@@ -450,6 +500,8 @@ if (!app.requestSingleInstanceLock()) {
         accounts: accounts.map((a) => ({ dir: a.dir, label: a.label })),
         account: active?.dir ?? null,
         integration: accounts.length > 0 ? integrationState(accounts) : 'none',
+        guard: settings.guard,
+        guardInstalled: accounts.length > 0 ? guardState(accounts) : 'none',
         workday: settings.workday,
         life: settings.life,
         taskbar: settings.taskbar,
@@ -603,6 +655,9 @@ if (!app.requestSingleInstanceLock()) {
       if (!isFromAccount(e.config_dir, active?.dir ?? DEFAULT_DIR, DEFAULT_DIR)) return
       sessions.apply(e, Date.now())
       setCrew(sessions.crew(Date.now()))
+      // A fragmentadora acaba sozinha (o Claude Code não manda nada depois de um prompt barrado): sem esperar a conferida
+      // de 15 s.
+      if (e.hook_event_name === GUARD_EVENT) setTimeout(() => setCrew(sessions.crew(Date.now())), SHRED_MS + 50)
     })
     setInterval(() => setCrew(sessions.crew(Date.now())), STALE_CHECK_MS).unref()
     app.on('before-quit', () => events.close())

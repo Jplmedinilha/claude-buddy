@@ -8,9 +8,14 @@ export declare function hasHooks(settings: Settings): boolean
 export declare function ourCommands(settings: Settings): string[]
 export declare function mergeHooks(settings: Settings, command: string): Settings
 export declare function upgradeHooks(settings: Settings): Settings
+export declare const GUARD_TIMEOUT_S: number
+export declare function mergeGuard(settings: Settings, command: string): Settings
+export declare function removeGuard(settings: Settings): Settings
+export declare function guardCommands(settings: Settings): string[]
 export declare function updateSettingsFile(
   file: string,
   transform: (settings: Settings) => Settings
 ): { changed: boolean; backup: string | null }
+export declare function renameRetrying(from: string, to: string, rename?: (from: string, to: string) => void): void
 export declare function defaultConfigDir(): string
 export declare function settingsPath(configDir?: string): string

@@ -2,7 +2,7 @@
 //   npm run hooks:install [-- pasta]    npm run hooks:uninstall [-- pasta]
 // Sem pasta: CLAUDE_CONFIG_DIR, ou ~/.claude.
 // O merge é idempotente, preserva hooks de terceiros e faz backup antes de gravar.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -11,6 +11,10 @@ export const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostTo
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse'])
 /** Reconhece os nossos hooks pelo nome do script, mesmo que o projeto tenha mudado de pasta. */
 const MARKER = 'buddy-hook.js'
+/** O filtro de dados pessoais (`hooks/buddy-guard.js`): outro script, ligado e desligado à parte da integração. */
+const GUARD_MARKER = 'buddy-guard.js'
+/** Segundos que o Claude Code espera o filtro. Passou disso, o prompt vai sem ele: a detecção é local e leva milissegundos. */
+export const GUARD_TIMEOUT_S = 10
 
 /** Barras normais, sem barra no fim (`\"` no fim escaparia a aspa no cmd). */
 const slashes = (p) => p.replaceAll('\\', '/').replace(/\/+$/, '')
@@ -22,16 +26,18 @@ const slashes = (p) => p.replaceAll('\\', '/').replace(/\/+$/, '')
 export const hookCommand = (scriptPath, configDir) =>
   configDir ? `node "${slashes(scriptPath)}" "${slashes(configDir)}"` : `node "${slashes(scriptPath)}"`
 
-const isOurs = (h) => typeof h?.command === 'string' && h.command.includes(MARKER)
+const byMarker = (marker) => (h) => typeof h?.command === 'string' && h.command.includes(marker)
+const isOurs = byMarker(MARKER)
+const isGuard = byMarker(GUARD_MARKER)
 
-/** Tira os nossos hooks; grupos e eventos que ficarem vazios somem. Não altera `settings`. */
-export function removeHooks(settings) {
+/** Tira os hooks que `match` reconhece; grupos e eventos que ficarem vazios somem. Não altera `settings`. */
+function strip(settings, match) {
   const out = structuredClone(settings)
   if (!out.hooks || typeof out.hooks !== 'object') return out
   for (const [event, groups] of Object.entries(out.hooks)) {
     if (!Array.isArray(groups)) continue
     const kept = groups
-      .map((g) => (Array.isArray(g?.hooks) ? { ...g, hooks: g.hooks.filter((h) => !isOurs(h)) } : g))
+      .map((g) => (Array.isArray(g?.hooks) ? { ...g, hooks: g.hooks.filter((h) => !match(h)) } : g))
       .filter((g) => !Array.isArray(g?.hooks) || g.hooks.length > 0)
     if (kept.length > 0) out.hooks[event] = kept
     else delete out.hooks[event]
@@ -40,18 +46,24 @@ export function removeHooks(settings) {
   return out
 }
 
-/** Diz se há algum hook nosso no settings (em qualquer caminho). */
-export const hasHooks = (settings) => JSON.stringify(removeHooks(settings)) !== JSON.stringify(settings)
-
-/** Os comandos dos nossos hooks, em todos os eventos (repetidos incluídos). */
-export function ourCommands(settings) {
+/** Os comandos dos hooks que `match` reconhece, em todos os eventos (repetidos incluídos). */
+function commands(settings, match) {
   const hooks = settings?.hooks
   if (!hooks || typeof hooks !== 'object') return []
   return Object.values(hooks)
     .filter(Array.isArray)
-    .flatMap((groups) => groups.flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks.filter(isOurs) : [])))
+    .flatMap((groups) => groups.flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks.filter(match) : [])))
     .map((h) => h.command)
 }
+
+/** Tira os nossos hooks (o filtro de dados pessoais fica); grupos e eventos vazios somem. Não altera `settings`. */
+export const removeHooks = (settings) => strip(settings, isOurs)
+
+/** Diz se há algum hook nosso no settings (em qualquer caminho). */
+export const hasHooks = (settings) => JSON.stringify(removeHooks(settings)) !== JSON.stringify(settings)
+
+/** Os comandos dos nossos hooks, em todos os eventos (repetidos incluídos). */
+export const ourCommands = (settings) => commands(settings, isOurs)
 
 /**
  * Põe o nosso hook em todos os eventos (trocando versões antigas). Não altera `settings`.
@@ -87,6 +99,24 @@ export function upgradeHooks(settings) {
 }
 
 /**
+ * Põe o filtro de dados pessoais no `UserPromptSubmit` (trocando versões antigas dele). **Síncrono**, sem `async`: o
+ * Claude Code espera a resposta para decidir se o prompt vai. Os outros hooks ficam. Não altera `settings`.
+ */
+export function mergeGuard(settings, command) {
+  const out = strip(settings, isGuard)
+  out.hooks ??= {}
+  const group = { hooks: [{ type: 'command', command, timeout: GUARD_TIMEOUT_S }] }
+  out.hooks.UserPromptSubmit = [...(out.hooks.UserPromptSubmit ?? []), group]
+  return out
+}
+
+/** Tira o filtro de dados pessoais; a integração e os hooks de terceiros ficam. Não altera `settings`. */
+export const removeGuard = (settings) => strip(settings, isGuard)
+
+/** Os comandos do filtro de dados pessoais (repetidos incluídos). */
+export const guardCommands = (settings) => commands(settings, isGuard)
+
+/**
  * Lê o settings.json, aplica `transform` e grava (backup antes, troca atômica). JSON inválido:
  * lança erro sem tocar no arquivo. Devolve se mudou e onde ficou o backup.
  */
@@ -109,8 +139,36 @@ export function updateSettingsFile(file, transform) {
   }
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(`${file}.tmp`, JSON.stringify(next, null, 2) + '\n')
-  renameSync(`${file}.tmp`, file)
+  renameRetrying(`${file}.tmp`, file)
   return { changed: true, backup }
+}
+
+const RENAME_ATTEMPTS = 10
+const RENAME_WAIT_MS = 50
+/** Erros de arquivo preso por outro processo: passam sozinhos em instantes. */
+const LOCKED = new Set(['EPERM', 'EACCES', 'EBUSY'])
+
+/**
+ * Troca `from` por `to`. No Windows, o antivírus ou o indexador às vezes seguram o arquivo recém-gravado por um instante
+ * e a troca falha com `EPERM`: tenta de novo por até ~0,5 s. Se desistir, apaga `from` (o arquivo de destino fica como
+ * estava) e lança o erro. `rename` é injetável para os testes.
+ */
+export function renameRetrying(from, to, rename = renameSync) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return rename(from, to)
+    } catch (err) {
+      if (attempt >= RENAME_ATTEMPTS || !LOCKED.has(err?.code)) {
+        try {
+          unlinkSync(from)
+        } catch {
+          // já não existe
+        }
+        throw err
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_WAIT_MS)
+    }
+  }
 }
 
 /** A conta padrão do Claude Code: `CLAUDE_CONFIG_DIR`, se definida, ou `~/.claude`. */
