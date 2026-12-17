@@ -16,7 +16,7 @@ O bonequinho da sessão reage: põe uma folha numa fragmentadora de papel, as ti
   - Telefone brasileiro formatado: `+55 …`, `(11) …`, `11 98765-4321` ou `98765-4321`.
   - Padrão: CPF e cartão ligados. E-mail e telefone aparecem em todo código (autor do `package.json`, `git config`,
     dados de teste) e ficam desligados até o usuário ligar.
-- **Tela de configurações:** na seção "Claude Code", o item "Filtro de dados pessoais" (desligado por padrão) e, com ele
+- **Tela de configurações:** na seção "Segurança" (desde a 0.6.1; na 0.6.0 ficava em "Claude Code"), o item "Filtro de dados pessoais" (desligado por padrão) e, com ele
   ligado, um interruptor por tipo de dado.
 - **Todas as contas:** o hook vai no `settings.json` de cada conta, como a integração. Conta que aparece com o filtro
   ligado ganha o hook.

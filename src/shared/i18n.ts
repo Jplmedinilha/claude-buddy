@@ -113,6 +113,10 @@ const pt = {
 
   settings: 'Configurações…',
   settingsTitle: 'Configurações do Claude Buddy',
+  searchLabel: 'Pesquisar nas configurações',
+  searchPlaceholder: 'Pesquisar configurações (Ctrl+F)',
+  searchEmpty: (q: string): string => `Nenhuma configuração com "${q}".`,
+  secSecurity: 'Segurança',
   secGeneral: 'Geral',
   secWidget: 'Widget',
   secBuddies: 'Bonecos',
@@ -309,6 +313,10 @@ const en: Strings = {
 
   settings: 'Settings…',
   settingsTitle: 'Claude Buddy settings',
+  searchLabel: 'Search settings',
+  searchPlaceholder: 'Search settings (Ctrl+F)',
+  searchEmpty: (q) => `No settings match "${q}".`,
+  secSecurity: 'Security',
   secGeneral: 'General',
   secWidget: 'Widget',
   secBuddies: 'Buddies',

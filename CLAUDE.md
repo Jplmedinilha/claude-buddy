@@ -169,6 +169,10 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 - `main/settingsWindow.ts` abre uma janela comum (com moldura) que carrega o mesmo renderer em `#settings` (`main.tsx` escolhe `SettingsApp` ou `App`). Mesmo preload, `sandbox` e CSP do widget. Uma só por vez: abrir de novo foca a que existe.
 - Abre por **Configurações…** na bandeja ou com clique duplo no ícone. A bandeja ficou só com os atalhos (travar, click-through, modos, esconder, idioma) e as ações de versão (instalar ou baixar).
+- **Busca** (`Ctrl+F`, `Esc` limpa): `matchesSearch` (`shared/search.ts`, sem acento e sem maiúscula) contra o nome e a
+  explicação de cada `Row`. A linha que não bate nem é desenhada; o título da seção que bate mostra a seção inteira. O CSS
+  (`settings--searching`, com `:has`) esconde as seções vazias e os avisos soltos. Linha nova só entra na busca se usar `Row`
+  (ou `Toggle`).
 - A tela não guarda estado: mostra o `SettingsView` que o main manda (`pushSettings`) e pede cada mudança por `set`. O main manda de novo depois de qualquer mudança, inclusive as da bandeja, das contas e do updater (`onChange`).
 - **Tema:** `system` (padrão), `dark` ou `light`. O main resolve `system` com `nativeTheme` e manda o tema resolvido em `WidgetPrefs.theme`. O CSS troca as variáveis em `:root[data-theme='light']`; a tela tem as dela em `settings/settings.css`.
 - **Alerta de uso:** `alertAt` (70, 80 ou 90%) decide quando a barra fica vermelha (`AlertLevel`, um contexto do React) e quando a notificação opcional (`notify`) avisa. A regra de avisar uma vez por cruzamento fica em `shared/alerts.ts`; abrir o app já acima não avisa.

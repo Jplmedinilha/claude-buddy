@@ -34,6 +34,34 @@
 
 .settings__title { font-size: 18px; font-weight: 600; }
 
+/* Busca: fica no alto enquanto a tela rola. */
+.search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -8px 0 -6px;
+  padding: 8px 0;
+  background: var(--page);
+}
+.search__input {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.search__input::placeholder { color: var(--muted); }
+.search-empty { display: none; padding: 8px 2px; color: var(--muted); }
+
+/*
+ * Com busca: as linhas que não batem nem são desenhadas (`Row`). Aqui somem os avisos e notas soltos e as seções que
+ * ficaram sem linha nenhuma. Seção cujo título bate aparece inteira (`section--all`).
+ */
+.settings--searching .section:not(.section--all) .section__body > :not(.srow, .group),
+.settings--searching .section:not(.section--all) .group > :not(.srow) { display: none; }
+.settings--searching .section:not(:has(.srow)) { display: none; }
+.settings--searching:not(:has(.srow)) .search-empty { display: block; }
+
 .section { display: flex; flex-direction: column; gap: 8px; }
 
 .section__title {

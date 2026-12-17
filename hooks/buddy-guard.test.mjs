@@ -124,7 +124,8 @@ describe('mensagens', () => {
   it('diz o tipo do dado, nunca o valor, nos dois idiomas', () => {
     const pt = blockMessage(['cpf', 'card', 'email'], 'pt')
     expect(pt).toContain('CPF, número de cartão e e-mail')
-    expect(pt).toContain('Filtro de dados pessoais')
+    expect(pt).toContain('Segurança → Filtro de dados pessoais')
+    expect(blockMessage(['card'], 'en')).toContain('Security → Personal data filter')
     const en = blockMessage(['cpf'], 'en')
     expect(en).toContain('a CPF number')
     expect(en).not.toMatch(/\d{3}/)

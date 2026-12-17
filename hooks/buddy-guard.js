@@ -97,8 +97,8 @@ const NAMES = {
 }
 const AND = { pt: 'e', en: 'and' }
 const HOW_TO_OFF = {
-  pt: 'Para desligar o filtro: Configurações do Claude Buddy → Claude Code → Filtro de dados pessoais.',
-  en: 'To turn the filter off: Claude Buddy settings → Claude Code → Personal data filter.'
+  pt: 'Para desligar o filtro: Configurações do Claude Buddy → Segurança → Filtro de dados pessoais.',
+  en: 'To turn the filter off: Claude Buddy settings → Security → Personal data filter.'
 }
 
 const list = (items, lang) =>

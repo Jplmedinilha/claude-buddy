@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { matchesSearch } from '../../../shared/search'
 import type { BuddyLife } from '../../../shared/life'
 import { GUARD_KINDS, type GuardKind } from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
@@ -71,13 +72,21 @@ function Segmented<T extends string | number>({
   )
 }
 
-/** Uma linha: o nome e a explicação à esquerda, o controle à direita. */
+/** O texto da busca (vazio = sem busca). */
+const SearchQuery = createContext('')
+/** O título da seção bate com a busca: todas as linhas dela aparecem. */
+const SectionMatched = createContext(false)
+
+/** Uma linha: o nome e a explicação à esquerda, o controle à direita. Com busca, só aparece se o nome ou a explicação batem. */
 function Row({
   label,
   hint,
   htmlFor,
   children
 }: Readonly<{ label: string; hint?: string; htmlFor?: string; children: ReactNode }>) {
+  const query = useContext(SearchQuery)
+  const sectionMatched = useContext(SectionMatched)
+  if (query && !sectionMatched && !matchesSearch(query, label, hint)) return null
   return (
     <div className="srow">
       <div className="srow__text">
@@ -117,12 +126,54 @@ function Toggle({
   )
 }
 
+/** Um grupo de linhas. Sem nenhuma linha que bata com a busca, o CSS o esconde (`settings--searching`). */
 function Section({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
+  const query = useContext(SearchQuery)
+  const all = query !== '' && matchesSearch(query, title)
   return (
-    <section className="section">
+    <section className={all ? 'section section--all' : 'section'}>
       <h2 className="section__title">{title}</h2>
-      <div className="section__body">{children}</div>
+      <div className="section__body">
+        <SectionMatched.Provider value={all}>{children}</SectionMatched.Provider>
+      </div>
     </section>
+  )
+}
+
+/**
+ * A busca no alto da tela. `Ctrl+F` a põe em foco (como num navegador) e `Esc` limpa. Ela filtra pelo nome, pela
+ * explicação e pelo título da seção, sem acento e sem diferença de maiúsculas.
+ */
+function SearchBox({ value, onChange, t }: Readonly<{ value: string; onChange: (v: string) => void; t: Strings }>) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        ref.current?.focus()
+        ref.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <div className="search" role="search">
+      <input
+        ref={ref}
+        type="search"
+        className="search__input"
+        placeholder={t.searchPlaceholder}
+        aria-label={t.searchLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || value === '') return
+          e.preventDefault()
+          onChange('')
+        }}
+      />
+    </div>
   )
 }
 
@@ -460,6 +511,7 @@ export function SettingsApp() {
   const [view, setView] = useState<SettingsView | null>(null)
   /** Abriu depois de atualizar: as novidades ficam destacadas enquanto esta janela estiver aberta. */
   const [highlight, setHighlight] = useState(false)
+  const [search, setSearch] = useState('')
   const accountId = useId()
   const maxId = useId()
   const displayId = useId()
@@ -483,10 +535,15 @@ export function SettingsApp() {
 
   if (!view) return null
   const t = strings(view.lang)
+  const query = search.trim()
 
-  return (
-    <main className="settings">
+  const page = (
+    <main className={query ? 'settings settings--searching' : 'settings'}>
       <h1 className="settings__title">{t.settingsTitle}</h1>
+      <SearchBox value={search} onChange={setSearch} t={t} />
+      <p className="search-empty" role="status">
+        {t.searchEmpty(query)}
+      </p>
 
       <Section title={t.secGeneral}>
         <Row label={t.language}>
@@ -616,10 +673,15 @@ export function SettingsApp() {
           checked={view.integration === 'all'}
           onChange={setBool('integration')}
         />
+      </Section>
+
+      <Section title={t.secSecurity}>
         <GuardRows view={view} t={t} />
       </Section>
 
       <Updates view={view} t={t} highlight={highlight} />
     </main>
   )
+  // As linhas e as seções leem a busca daqui (`Row`, `Section`).
+  return <SearchQuery.Provider value={query}>{page}</SearchQuery.Provider>
 }
