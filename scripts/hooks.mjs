@@ -53,14 +53,35 @@ export function ourCommands(settings) {
     .map((h) => h.command)
 }
 
-/** Põe o nosso hook em todos os eventos (trocando versões antigas). Não altera `settings`. */
+/**
+ * Põe o nosso hook em todos os eventos (trocando versões antigas). Não altera `settings`.
+ * `async`: o Claude Code não espera o hook. Ele nunca responde nada, e só abrir o `node` leva mais de 1 s em máquinas
+ * com antivírus corporativo: sem isso, cada ferramenta esperava o hook e às vezes estourava o `timeout`.
+ */
 export function mergeHooks(settings, command) {
   const out = removeHooks(settings)
   out.hooks ??= {}
   for (const event of EVENTS) {
-    const group = { hooks: [{ type: 'command', command, timeout: 5 }] }
+    const group = { hooks: [{ type: 'command', command, timeout: 5, async: true }] }
     if (TOOL_EVENTS.has(event)) group.matcher = '*'
     out.hooks[event] = [...(out.hooks[event] ?? []), group]
+  }
+  return out
+}
+
+/**
+ * Liga o `async` nos nossos hooks instalados por versões antigas, sem mudar o comando (que pode apontar para o
+ * repositório, instalado pelo npm) nem os hooks de terceiros. Não altera `settings`.
+ */
+export function upgradeHooks(settings) {
+  const out = structuredClone(settings)
+  const hooks = out?.hooks
+  if (!hooks || typeof hooks !== 'object') return out
+  for (const groups of Object.values(hooks)) {
+    if (!Array.isArray(groups)) continue
+    for (const g of groups) {
+      if (Array.isArray(g?.hooks)) for (const h of g.hooks) if (isOurs(h)) h.async = true
+    }
   }
   return out
 }

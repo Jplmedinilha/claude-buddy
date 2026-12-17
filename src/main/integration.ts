@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import hookSource from '../../hooks/buddy-hook.js?raw'
-import { hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile } from '../../scripts/hooks.mjs'
+import { hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile, upgradeHooks } from '../../scripts/hooks.mjs'
 import { sameDir, type Account } from '../shared/accounts'
 
 type Result = { changed: boolean; backup: string | null }
@@ -73,6 +73,13 @@ export const installEverywhere = (accounts: readonly Account[], hookFile: string
 /** Tira os nossos hooks de todas as contas; os de terceiros ficam. */
 export const uninstallEverywhere = (accounts: readonly Account[]): EverywhereResult =>
   everywhere(accounts, (acc) => uninstallIntegration(settingsPath(acc.dir)))
+
+/**
+ * Põe o `async` nos hooks instalados por versões antigas, em todas as contas. Conta sem os nossos hooks, ou já
+ * atualizada, não é regravada (nem ganha backup).
+ */
+export const upgradeEverywhere = (accounts: readonly Account[]): EverywhereResult =>
+  everywhere(accounts, (acc) => updateSettingsFile(settingsPath(acc.dir), upgradeHooks))
 
 /** A integração (com a pasta certa no comando) está em todas as contas, em algumas ou em nenhuma. Sem contas, "nenhuma". */
 export function integrationState(accounts: readonly Account[]): 'all' | 'some' | 'none' {

@@ -7,6 +7,7 @@ export declare function removeHooks(settings: Settings): Settings
 export declare function hasHooks(settings: Settings): boolean
 export declare function ourCommands(settings: Settings): string[]
 export declare function mergeHooks(settings: Settings, command: string): Settings
+export declare function upgradeHooks(settings: Settings): Settings
 export declare function updateSettingsFile(
   file: string,
   transform: (settings: Settings) => Settings

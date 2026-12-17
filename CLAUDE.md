@@ -177,6 +177,9 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - CommonJS e sem dependências.
   - Sempre sai com código 0 e nunca escreve em stdout, porque a saída de alguns hooks vira contexto do modelo.
   - Desiste em 500 ms.
+  - Registrado com `async: true` (`mergeHooks`): o Claude Code não espera por ele. Em máquina com antivírus corporativo, só
+    abrir o `node` leva mais de 1 s, e o hook síncrono atrasava cada ferramenta (às vezes estourava o `timeout`). Hook
+    antigo, sem o `async`, é atualizado ao abrir o app e quando aparece uma conta (`upgradeEverywhere`), sem mudar o comando.
   - Repassa só `hook_event_name`, `session_id`, `tool_name` e `config_dir` (o argumento do comando, a pasta da conta). Nunca o `tool_input`.
   - O main embute o hook via `?raw` e copia para `%APPDATA%\claude-buddy\buddy-hook.js`.
 - **Token:**

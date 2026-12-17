@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { EVENTS, hasHooks, hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile } from './hooks.mjs'
+import { EVENTS, hasHooks, hookCommand, mergeHooks, ourCommands, removeHooks, settingsPath, updateSettingsFile, upgradeHooks } from './hooks.mjs'
 
 const CMD = 'node "C:/app/hooks/buddy-hook.js"'
 const SONAR = { matcher: 'Read', hooks: [{ type: 'command', command: 'powershell -File sonar.ps1', timeout: 60 }] }
@@ -65,6 +65,39 @@ describe('mergeHooks', () => {
   })
   it('funciona em settings vazio', () => {
     expect(ours(mergeHooks({}, CMD))).toHaveLength(EVENTS.length)
+  })
+  it('instala em segundo plano (async): o Claude Code não espera o hook', () => {
+    expect(ours(mergeHooks(third(), CMD)).every((h) => h.async === true)).toBe(true)
+  })
+})
+
+describe('upgradeHooks', () => {
+  /** Como as versões até a 0.5.1 instalavam: sem `async`. */
+  const old = () => {
+    const s = mergeHooks(third(), CMD)
+    for (const h of ours(s)) delete h.async
+    return s
+  }
+
+  it('liga o async nos nossos hooks sem mudar o comando nem os de terceiros', () => {
+    const s = upgradeHooks(old())
+    expect(ours(s)).toHaveLength(EVENTS.length)
+    expect(ours(s).every((h) => h.async === true && h.command === CMD)).toBe(true)
+    expect(s.hooks.PreToolUse).toContainEqual(SONAR)
+    expect(s.model).toBe('opus')
+  })
+  it('é idempotente e não muda o que já está atualizado', () => {
+    const current = mergeHooks(third(), CMD)
+    expect(upgradeHooks(current)).toEqual(current)
+    expect(upgradeHooks(upgradeHooks(old()))).toEqual(upgradeHooks(old()))
+  })
+  it('não altera o objeto recebido e aguenta settings sem hooks ou quebrado', () => {
+    const s = old()
+    upgradeHooks(s)
+    expect(s).toEqual(old())
+    expect(upgradeHooks(third())).toEqual(third())
+    expect(upgradeHooks({})).toEqual({})
+    expect(upgradeHooks({ hooks: 'quebrado' })).toEqual({ hooks: 'quebrado' })
   })
 })
 

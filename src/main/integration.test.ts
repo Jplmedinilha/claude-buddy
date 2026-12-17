@@ -12,7 +12,8 @@ import {
   isIntegrationInstalled,
   refreshHookCopy,
   uninstallEverywhere,
-  uninstallIntegration
+  uninstallIntegration,
+  upgradeEverywhere
 } from './integration'
 
 const SONAR = { matcher: 'Read', hooks: [{ type: 'command', command: 'powershell -File sonar.ps1' }] }
@@ -112,6 +113,28 @@ describe('várias contas', () => {
     installEverywhere(list, hook)
     expect(integrationState(list)).toBe('all')
     expect(new Set(commandsOf(list[1].dir))).toEqual(new Set([`node "${hook.replaceAll('\\', '/')}" "${list[1].dir.replaceAll('\\', '/')}"`]))
+  })
+
+  it('atualiza o hook antigo (sem async) só onde ele está, sem backup onde nada muda', () => {
+    const { list, hook } = accounts()
+    installIntegration(join(list[0].dir, 'settings.json'), hook, list[0].dir)
+    const file = join(list[0].dir, 'settings.json')
+    const old = JSON.parse(readFileSync(file, 'utf8'))
+    for (const groups of Object.values(old.hooks) as { hooks: Record<string, unknown>[] }[][]) {
+      for (const g of groups) for (const h of g.hooks) delete h.async
+    }
+    writeFileSync(file, JSON.stringify(old))
+    const before = commandsOf(list[0].dir)
+
+    const r = upgradeEverywhere(list)
+    expect(r.failed).toEqual([])
+    expect(r.backups).toHaveLength(1)
+    const ours = Object.values(read(file).hooks ?? {}).flat().flatMap((g) => g.hooks).filter((h) => h.command.includes('buddy-hook.js'))
+    expect(ours.every((h) => (h as { async?: boolean }).async === true)).toBe(true)
+    expect(commandsOf(list[0].dir)).toEqual(before)
+    expect(read(file).hooks?.PreToolUse).toContainEqual(SONAR)
+    expect(readFileSync(join(list[1].dir, 'settings.json'), 'utf8')).toBe(JSON.stringify({ model: '.claude-my', hooks: { PreToolUse: [SONAR] } }))
+    expect(upgradeEverywhere(list).backups).toEqual([])
   })
 
   it('o comando com a pasta de outra conta também não conta', () => {

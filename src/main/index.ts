@@ -8,7 +8,7 @@ import { hadSettingsFile, loadSettings, saveSettings } from './settings'
 import { createWindow } from './window'
 import { confirmProtected, createTray, hookFile, loginItem, offerIntegration, pickAccountFolder, toggleIntegration } from './tray'
 import { createSettingsWindow, settingsBackground } from './settingsWindow'
-import { installEverywhere, integrationState, refreshHookCopy } from './integration'
+import { installEverywhere, integrationState, refreshHookCopy, upgradeEverywhere } from './integration'
 import { createMouseControl } from './mouse'
 import { createPlacement, displayList, stripDisplay } from './placement'
 import { mockUpdater, mockWorkdayClock, startMock } from './mock'
@@ -222,6 +222,10 @@ if (!app.requestSingleInstanceLock()) {
       setCrew(sessions.crew(Date.now()))
       startPoller()
     }
+    /** Hook instalado por versão antiga: liga o `async`, para o Claude Code não esperar por ele a cada ferramenta. */
+    const upgradeHooksIn = (list: readonly Account[]): void => {
+      for (const f of upgradeEverywhere(list).failed) console.warn('[contas] falha ao atualizar o hook em', f.label)
+    }
     const syncAccounts = (): void => {
       const before = accounts
       accounts = findAccounts(homedir(), settings.extraAccounts)
@@ -231,6 +235,7 @@ if (!app.requestSingleInstanceLock()) {
       if (kept.length > 0 && added.length > 0 && integrationState(kept) === 'all') {
         for (const f of installEverywhere(added, hookFile()).failed) console.warn('[contas] falha ao instalar o hook em', f.label)
       }
+      upgradeHooksIn(added)
       // A pasta salva sumiu: segue a primeira disponível, sem apagar a preferência (ela volta quando a pasta voltar).
       const chosen = chooseAccount(accounts, settings.account, DEFAULT_DIR)
       if (!sameAccount(chosen, active)) switchTo(chosen)
@@ -241,6 +246,7 @@ if (!app.requestSingleInstanceLock()) {
       pushSettings()
     }
     accounts = findAccounts(homedir(), settings.extraAccounts)
+    upgradeHooksIn(accounts)
     active = chooseAccount(accounts, settings.account, DEFAULT_DIR)
     syncIntegration()
     startPoller()
