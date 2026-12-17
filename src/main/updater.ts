@@ -69,6 +69,8 @@ export interface UpdaterDeps {
   enabled: boolean
   openExternal(url: string): void
   timers?: Timers
+  /** O estado mudou (procurando, baixando, pronta...): a tela de configurações acompanha. */
+  onChange?(state: UpdateState): void
 }
 
 export interface Updater {
@@ -86,14 +88,17 @@ export interface Updater {
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
-export function createUpdater({ updater, mode, enabled, openExternal, timers = realTimers }: UpdaterDeps): Updater {
+export function createUpdater({ updater, mode, enabled, openExternal, timers = realTimers, onChange }: UpdaterDeps): Updater {
   let state: UpdateState = INITIAL_UPDATE
   let on = enabled
   let timer: unknown = null
   let stopped = false
 
   const apply = (event: UpdateEvent): void => {
-    state = nextUpdate(state, event, mode)
+    const next = nextUpdate(state, event, mode)
+    if (next === state) return
+    state = next
+    onChange?.(state)
   }
 
   // No modo manual nunca baixa: no portátil o instalador criaria uma segunda cópia, e na pasta protegida pediria

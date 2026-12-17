@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cardFor, WIN, type Rect } from '../../shared/layout'
-import { BUDDY_STATES, MAX_BUDDIES, type BuddyState, type CrewMember } from '../../shared/types'
+import { cardFor, winFor, type Rect } from '../../shared/layout'
+import { BUDDY_STATES, type BuddyState, type CrewMember } from '../../shared/types'
 import { bodySpan, BODY_HALF, goalKey, goalSpan, overlaps, reservedSpan, SCENE_GAP, SCENE_KINDS, Stage, type SceneKind } from './stage'
 import { placesFor } from './world'
 
@@ -41,14 +41,14 @@ const arriveAll = (s: Stage, now: number): void => {
  * Ninguém em cima de ninguém: o corpo de um nunca encosta em nada do outro (corpo, bancada, placa...). Numa cena a
  * dois, os dois chegam perto de propósito, mas os corpos continuam sem se encostar. E nada para no canto da webcam.
  */
-function expectApart(s: Stage, card: Rect): void {
+function expectApart(s: Stage, card: Rect, max = 3): void {
   const cast = s.cast().filter((c) => !c.leaving)
   const scene = s.current
   for (const a of cast) {
     const span = goalSpan(a.goal, U)
     expect(overlaps(span, reservedSpan(card)), `slot ${a.slot} na webcam: ${JSON.stringify(a.goal)}`).toBe(false)
     expect(a.goal.spot.x - BODY_HALF * U).toBeGreaterThanOrEqual(0)
-    expect(a.goal.spot.x + BODY_HALF * U).toBeLessThanOrEqual(WIN.w)
+    expect(a.goal.spot.x + BODY_HALF * U).toBeLessThanOrEqual(winFor(max).w)
     for (const b of cast) {
       if (a === b) continue
       const pair = !!scene && scene.actors.includes(a.slot) && scene.actors.includes(b.slot)
@@ -106,10 +106,10 @@ describe.each([
   ['normal', NORMAL],
   ['compacto', COMPACT]
 ])('card %s', (_mode, card) => {
-  it(`há lugar de trabalho e de descanso para ${MAX_BUDDIES}`, () => {
+  it(`há lugar de trabalho e de descanso para 3`, () => {
     const p = placesFor(card)
-    expect(p.work.length).toBeGreaterThanOrEqual(MAX_BUDDIES)
-    expect(Object.keys(p.rest)).toHaveLength(MAX_BUDDIES)
+    expect(p.work.length).toBeGreaterThanOrEqual(3)
+    expect(p.restIds).toHaveLength(3)
   })
 
   it('cada um no seu lugar, em qualquer combinação de estados', () => {
@@ -144,7 +144,7 @@ describe.each([
       s.setCrew(crew(...states), 0)
       for (let now = 500; now < 240_000; now += 500) {
         if (pick() < 0.12) {
-          const slot = Math.floor(pick() * MAX_BUDDIES)
+          const slot = Math.floor(pick() * 3)
           states[slot] = states[slot] !== null && pick() < 0.25 ? null : BUDDY_STATES[Math.floor(pick() * BUDDY_STATES.length)]
           if (!states.some((st) => st !== null)) states[0] = 'idle'
           s.setCrew(crew(...states), now)
@@ -292,14 +292,14 @@ describe('chegar e ir embora', () => {
 
   it('quem sai vai andando até a saída e some; a segunda cadeira some junto', () => {
     const s = stageWith(NORMAL, ['idle', 'idle'])
-    expect(s.showsChair2).toBe(true)
+    expect(s.chairs().includes('chair2')).toBe(true)
     s.setCrew(crew('idle'), 1)
     const gone = s.cast()[1]
     expect(gone).toMatchObject({ slot: 1, leaving: true, goal: { spot: placesFor(NORMAL).exit } })
-    expect(s.showsChair2).toBe(true)
+    expect(s.chairs().includes('chair2')).toBe(true)
     s.arrived(1, goalKey(gone.goal), 2)
     expect(s.cast().map((c) => c.slot)).toEqual([0])
-    expect(s.showsChair2).toBe(false)
+    expect(s.chairs().includes('chair2')).toBe(false)
     // Sozinho de novo: volta para a cadeira de sempre.
     expect(goalOf(s, 0).spot).toEqual(placesFor(NORMAL).rest.chair)
   })
@@ -313,5 +313,63 @@ describe('chegar e ir embora', () => {
       expect(all).toContainEqual(c.goal.spot)
     }
     expectApart(s, COMPACT)
+  })
+})
+
+describe('mais de 3 bonecos', () => {
+  for (const max of [4, 5, 6]) {
+    for (const [name, card] of [['normal', NORMAL], ['compacto', COMPACT]] as const) {
+      it(`${max} bonecos, card ${name}: todos parados ou todos trabalhando, cada um no seu lugar`, () => {
+        const idle = new Stage({ unit: U })
+        idle.setCard(card, 0, max)
+        idle.setCrew(crew(...Array<BuddyState>(max).fill('idle')), 0)
+        expectApart(idle, card, max)
+        // Ninguém sentado no ar: cada cadeira ocupada aparece.
+        const chairs = idle.chairs()
+        for (const c of idle.cast()) if (c.goal.anim === 'idle') expect(chairs.map((id) => idle.where.rest[id])).toContainEqual(c.goal.spot)
+        const busy = new Stage({ unit: U })
+        busy.setCard(card, 0, max)
+        busy.setCrew(crew(...Array<BuddyState>(max).fill('typing')), 0)
+        expectApart(busy, card, max)
+      })
+
+      it(`${max} bonecos, card ${name}: nunca um em cima do outro (sorteio com semente)`, () => {
+        for (let seed = 1; seed <= 8; seed++) {
+          const pick = seeded(seed * 104729)
+          const s = new Stage({ unit: U, rng: seeded(seed) })
+          s.setCard(card, 0, max)
+          const states: (BuddyState | null)[] = Array(max).fill(null)
+          states[0] = 'idle'
+          s.setCrew(crew(...states), 0)
+          for (let now = 500; now < 120_000; now += 500) {
+            if (pick() < 0.15) {
+              const slot = Math.floor(pick() * max)
+              states[slot] = states[slot] !== null && pick() < 0.2 ? null : BUDDY_STATES[Math.floor(pick() * BUDDY_STATES.length)]
+              if (!states.some((st) => st !== null)) states[0] = 'idle'
+              s.setCrew(crew(...states), now)
+            }
+            if (pick() < 0.7) arriveAll(s, now)
+            s.tick(now)
+            expectApart(s, card, max)
+          }
+        }
+      })
+    }
+  }
+
+  it('com o máximo de sempre (3), nada muda: sem cadeiras extras e a janela de 600', () => {
+    expect(placesFor(NORMAL, 3).restIds).toEqual(['chair', 'chair2', 'perch'])
+    expect(placesFor(COMPACT, 3).restIds).toEqual(['chair', 'chair2', 'perch'])
+    expect(winFor(3).w).toBe(600)
+    expect(placesFor(NORMAL, 6).restIds).toHaveLength(6)
+  })
+
+  it('baixar o máximo devolve os lugares de sempre', () => {
+    const s = new Stage({ unit: U })
+    s.setCard(NORMAL, 0, 6)
+    s.setCrew(crew('idle', 'idle', 'idle'), 0)
+    s.setCard(NORMAL, 1, 3)
+    expect(s.where.restIds).toEqual(['chair', 'chair2', 'perch'])
+    expectApart(s, NORMAL)
   })
 })

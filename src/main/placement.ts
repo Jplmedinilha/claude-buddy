@@ -1,7 +1,7 @@
 // Onde a janela fica nos dois modos: o widget solto (posição livre, salva em x/y) e a faixa presa em cima da barra de
 // tarefas (só desliza para os lados, salva em taskbarRight). As contas ficam em `shared/taskbar.ts`.
 import { screen, type BrowserWindow } from 'electron'
-import { WIN, type Rect } from '../shared/layout'
+import { winFor, type Rect } from '../shared/layout'
 import { dragStrip, findTaskbar, stripBounds, stripLayout, stripSize, trayEdge, type StripSize, type TaskbarRect } from '../shared/taskbar'
 import { saveSettings, type Settings } from './settings'
 
@@ -22,7 +22,7 @@ const toBounds = (r: Rect): Electron.Rectangle => ({ x: r.x, y: r.y, width: r.w,
 
 /** Posição salva do widget solto, presa dentro da área visível (o monitor pode ter sido desconectado). */
 export function normalBounds(s: Settings): Electron.Rectangle {
-  const { w: W, h: H } = WIN
+  const { w: W, h: H } = winFor(s.maxBuddies)
   const area = (
     s.x == null || s.y == null ? screen.getPrimaryDisplay() : screen.getDisplayMatching({ x: s.x, y: s.y, width: W, height: H })
   ).workArea
@@ -40,7 +40,8 @@ export function normalBounds(s: Settings): Electron.Rectangle {
 function strip(settings: Settings): { taskbar: TaskbarRect; size: StripSize } {
   const display = screen.getPrimaryDisplay()
   const taskbar = findTaskbar(toRect(display.bounds), toRect(display.workArea))
-  return { taskbar, size: stripSize(stripLayout(taskbar.h, display.scaleFactor, !settings.hideBuddy, !taskbar.top)) }
+  const layout = stripLayout(taskbar.h, display.scaleFactor, !settings.hideBuddy, !taskbar.top, settings.maxBuddies)
+  return { taskbar, size: stripSize(layout) }
 }
 
 export interface Placement {

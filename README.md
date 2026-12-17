@@ -18,21 +18,19 @@ You need Windows 10 or 11, Claude Code signed in, and [Node.js](https://nodejs.o
 
 ## Use
 
-Right-click the Claude Buddy icon in the tray for every option:
+Right-click the Claude Buddy icon in the tray for the quick toggles (lock, click-through, compact, taskbar mode, hide buddy) and **Language**. Everything else is in **Settings…** (or double-click the icon):
 
-- **Language**: Português or English.
-- **Click-through mode**: clicks go through the widget. Turn it off to drag it.
-- **Taskbar mode**: the widget sits on top of the Windows taskbar.
-- **Compact mode**, **Hide buddy**, **Opacity**, **Start with Windows**.
-- **React to music** (Spotify) and **React to meetings** (Teams).
-- **Claude Code account**: pick which account to follow, if you have more than one.
-- **Claude Code integration**: turn the hook on or off for every account.
+- **General**: language, theme (System, Dark or Light), start with Windows.
+- **Widget**: mode (Normal, Compact or Taskbar), click-through, lock, opacity, usage alert (bars turn red above 70, 80 or 90%) and an optional Windows notification when usage passes it.
+- **Buddies**: show them, maximum buddies (1 to 6, one per Claude Code session; more than 3 uses more resources), force animations, react to music (Spotify) and meetings (Teams).
+- **Claude Code**: which account to follow, add an account folder, turn the integration on or off.
+- **Versions**: check now, install the new version, check automatically.
 
 Click-through, taskbar mode, music and meetings start on. Your changes are saved.
 
 ## Updates
 
-The installed app checks GitHub for a new version every 6 hours, downloads it in the background and installs it when you click **Restart and install** in the tray or quit the app. Turn it off with **Check for new versions**. The portable app only tells you a new version exists.
+The installed app checks GitHub for a new version every 6 hours, downloads it in the background and installs it when you click **Restart and install** (tray or Settings) or quit the app. Turn it off with **Check for new versions** in Settings. The portable app only tells you a new version exists.
 
 ## Privacy
 
@@ -42,7 +40,7 @@ The installed app checks GitHub for a new version every 6 hours, downloads it in
 
 ## Uninstall
 
-Turn off **Claude Code integration** in the tray, then uninstall from Windows Settings → Apps.
+Turn off **Claude Code integration** in Settings, then uninstall from Windows Settings → Apps.
 
 ---
 
@@ -61,21 +59,19 @@ Precisa de Windows 10 ou 11, do Claude Code com login feito e do [Node.js](https
 
 ### Usar
 
-Clique com o botão direito no ícone do Claude Buddy na bandeja para ver todas as opções:
+Clique com o botão direito no ícone do Claude Buddy na bandeja para os atalhos rápidos (travar, click-through, compacto, barra de tarefas, esconder boneco) e o **Idioma**. O resto fica em **Configurações…** (ou clique duplo no ícone):
 
-- **Idioma**: Português ou English.
-- **Modo click-through**: os cliques atravessam o widget. Desligue para arrastar.
-- **Modo barra de tarefas**: o widget fica em cima da barra de tarefas do Windows.
-- **Modo compacto**, **Esconder boneco**, **Opacidade**, **Iniciar com o Windows**.
-- **Reagir à música** (Spotify) e **Reagir a reuniões** (Teams).
-- **Conta do Claude Code**: qual conta acompanhar, se você tiver mais de uma.
-- **Integração com o Claude Code**: liga ou desliga o hook em todas as contas.
+- **Geral**: idioma, tema (Sistema, Escuro ou Claro), iniciar com o Windows.
+- **Widget**: modo (Normal, Compacto ou Barra de tarefas), click-through, travar, opacidade, alerta de uso (barras vermelhas acima de 70, 80 ou 90%) e uma notificação do Windows opcional quando o uso passa dele.
+- **Bonecos**: mostrar, máximo de bonecos (1 a 6, um por sessão do Claude Code; mais de 3 usa mais recursos), forçar animações, reagir à música (Spotify) e a reuniões (Teams).
+- **Claude Code**: qual conta acompanhar, adicionar pasta de conta, ligar ou desligar a integração.
+- **Versões**: procurar agora, instalar a versão nova, procurar sozinho.
 
 Click-through, barra de tarefas, música e reuniões já vêm ligados. O que você mudar fica salvo.
 
 ### Atualizações
 
-O app instalado procura versão nova no GitHub a cada 6 horas, baixa em segundo plano e instala quando você clica em **Reiniciar e instalar** na bandeja ou fecha o app. Para desligar, desmarque **Procurar novas versões**. O portátil só avisa que há versão nova.
+O app instalado procura versão nova no GitHub a cada 6 horas, baixa em segundo plano e instala quando você clica em **Reiniciar e instalar** (bandeja ou Configurações) ou fecha o app. Para desligar, desmarque **Procurar novas versões** nas Configurações. O portátil só avisa que há versão nova.
 
 ### Privacidade
 
@@ -85,7 +81,7 @@ O app instalado procura versão nova no GitHub a cada 6 horas, baixa em segundo 
 
 ### Desinstalar
 
-Desmarque **Integração com o Claude Code** na bandeja e desinstale em Configurações do Windows → Aplicativos.
+Desligue **Integração com o Claude Code** nas Configurações do Claude Buddy e desinstale em Configurações do Windows → Aplicativos.
 
 ---
 

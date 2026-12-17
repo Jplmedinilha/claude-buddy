@@ -7,10 +7,26 @@
   --accent: #d97757;
   --danger: #e0483e;
   --warn: #f2c14e;
+  /* O fundo do "!" do aviso: amarelo nos dois temas (o texto em cima é escuro). */
+  --warn-fill: #f2c14e;
+  color-scheme: dark;
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 12px;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+}
+
+/* Tema claro: as mesmas peças, com fundo claro e texto escuro. O laranja escurece um pouco para ler sobre o claro. */
+:root[data-theme='light'] {
+  --bg: rgb(250 249 245 / 0.97);
+  --line: #d8d5cb;
+  --track: #e6e3d9;
+  --text: #1f1e1d;
+  --muted: #6b6860;
+  --accent: #c96442;
+  --danger: #c8372d;
+  --warn: #8a6100;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -168,7 +184,7 @@ html, body, #root {
   line-height: 13px;
   text-align: center;
   color: #1f1e1d;
-  background: var(--warn);
+  background: var(--warn-fill);
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--bg);
 }

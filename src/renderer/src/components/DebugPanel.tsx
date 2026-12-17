@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { MAX_BUDDIES, type BuddyState, type MeetingState } from '../../../shared/types'
+import type { BuddyState, MeetingState } from '../../../shared/types'
 import { ANIMATIONS, MOVES, type AnimName } from '../sprites'
 import type { Play } from '../stage'
 import { interactive } from '../interactive'
@@ -32,9 +32,22 @@ interface DebugPanelProps {
   /** Força uma reunião no Teams (`null` = a de verdade). */
   meeting: MeetingState | null
   onMeeting: (m: MeetingState | null) => void
+  /** Até quantos bonecos dá para forçar (o máximo das configurações). */
+  maxBuddies: number
 }
 
-export function DebugPanel({ forced, onForce, size, onSize, onPlay, music, onMusic, meeting, onMeeting }: Readonly<DebugPanelProps>) {
+export function DebugPanel({
+  forced,
+  onForce,
+  size,
+  onSize,
+  onPlay,
+  music,
+  onMusic,
+  meeting,
+  onMeeting,
+  maxBuddies
+}: Readonly<DebugPanelProps>) {
   const hovered = useRef(false)
 
   // Fechar o painel debaixo do mouse não dispara pointerleave: libera os cliques aqui.
@@ -84,7 +97,7 @@ export function DebugPanel({ forced, onForce, size, onSize, onPlay, music, onMus
       <button type="button" aria-pressed={size === null} onClick={() => onSize(null)}>
         bonecos auto
       </button>
-      {Array.from({ length: MAX_BUDDIES }, (_, i) => i + 1).map((n) => (
+      {Array.from({ length: maxBuddies }, (_, i) => i + 1).map((n) => (
         <button key={n} type="button" aria-pressed={size === n} onClick={() => onSize(n)}>
           {n}
         </button>

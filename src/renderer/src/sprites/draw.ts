@@ -30,7 +30,10 @@ const COLORS = [
 export const TINTS = [
   ['#D97757', '#A9532F'], // o de sempre
   ['#E5603C', '#A83F22'], // mais avermelhado
-  ['#EB9640', '#AE6526'] //  mais dourado
+  ['#EB9640', '#AE6526'], // mais dourado
+  ['#C4603A', '#87391C'], // queimado
+  ['#F2A27E', '#B8694A'], // pêssego
+  ['#E3AE4C', '#A17725'] //  âmbar
 ] as const
 
 /** Cor do índice `idx` da paleta para o boneco `tint`. */

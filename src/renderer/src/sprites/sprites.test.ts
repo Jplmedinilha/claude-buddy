@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { boundsOf, colorOf, compose, fromMatrices, TINTS } from './draw'
 import { standing } from './parts'
-import { BUDDY_STATES, MAX_BUDDIES } from '../../../shared/types'
+import { BUDDY_LIMIT } from '../../../shared/prefs'
+import { BUDDY_STATES } from '../../../shared/types'
 import { ANIMATIONS, poseAt, TRANSITIONS } from './index'
 import { ART } from './types'
 
@@ -96,15 +97,15 @@ describe('cor de cada boneco', () => {
     return (h * 60 + 360) % 360
   }
 
-  it(`uma cor por boneco (${MAX_BUDDIES}), todas laranja e diferentes entre si`, () => {
-    expect(TINTS).toHaveLength(MAX_BUDDIES)
+  it(`uma cor por boneco (${BUDDY_LIMIT}), todas laranja e diferentes entre si`, () => {
+    expect(TINTS).toHaveLength(BUDDY_LIMIT)
     for (const [body, shade] of TINTS) {
       expect(hue(body)).toBeGreaterThanOrEqual(8)
       expect(hue(body)).toBeLessThanOrEqual(40)
       expect(hue(shade)).toBeGreaterThanOrEqual(8)
       expect(hue(shade)).toBeLessThanOrEqual(40)
     }
-    expect(new Set(TINTS.map(([body]) => body)).size).toBe(MAX_BUDDIES)
+    expect(new Set(TINTS.map(([body]) => body)).size).toBe(BUDDY_LIMIT)
   })
   it('só o corpo (o, O) muda; chapéu, óculos e objetos ficam iguais', () => {
     expect(colorOf(1, 0)).not.toBe(colorOf(1, 1))

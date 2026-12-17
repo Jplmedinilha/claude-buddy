@@ -1,19 +1,20 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, Tray } from 'electron'
+import { app, dialog, Menu, nativeImage, Tray, type BrowserWindow } from 'electron'
 import { LANG_NAMES, LANGS, strings, type Lang, type Strings } from '../shared/i18n'
+import type { SettingChange } from '../shared/prefs'
 import type { UpdateItem } from '../shared/update'
 import { FLAG_SIZE, flagBitmap } from './flags'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { sameDir, type Account } from '../shared/accounts'
+import type { Account } from '../shared/accounts'
 import { hasCredentials } from './accounts'
-import { saveSettings, type Settings } from './settings'
-import { hasNode, installEverywhere, integrationState, uninstallEverywhere } from './integration'
+import type { Settings } from './settings'
+import { hasNode, installEverywhere, uninstallEverywhere } from './integration'
 
 /** Cópia do hook que o Claude Code executa (caminho fixo, também na versão portátil). */
 export const hookFile = (): string => join(app.getPath('userData'), 'buddy-hook.js')
 
 /** Na versão portátil o exe roda de uma pasta temporária: o Windows precisa abrir o exe original. */
-const loginItem = (): { path?: string } =>
+export const loginItem = (): { path?: string } =>
   process.env.PORTABLE_EXECUTABLE_FILE ? { path: process.env.PORTABLE_EXECUTABLE_FILE } : {}
 
 /** Liga ou desliga os hooks no settings.json de todas as contas do Claude Code. */
@@ -70,13 +71,17 @@ export async function offerIntegration(accounts: readonly Account[], t: Strings)
 /** "&" vira atalho de teclado no menu do Windows; dobrado, aparece como texto. */
 const menuText = (text: string): string => text.replaceAll('&', '&&')
 
-/** Pede uma pasta de conta fora do home. Só aceita pasta com o login do Claude Code, e explica quando recusa. */
-async function pickAccountFolder(t: Strings): Promise<string | null> {
-  const r = await dialog.showOpenDialog({
+/**
+ * Pede uma pasta de conta fora do home. Só aceita pasta com o login do Claude Code, e explica quando recusa. `parent` = a
+ * janela de configurações, para o diálogo ficar preso a ela.
+ */
+export async function pickAccountFolder(t: Strings, parent?: BrowserWindow): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = {
     title: t.pickFolderTitle,
     defaultPath: homedir(),
     properties: ['openDirectory', 'showHiddenFiles']
-  })
+  }
+  const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
   const dir = r.canceled ? undefined : r.filePaths[0]
   if (!dir) return null
   if (hasCredentials(dir)) return dir
@@ -101,109 +106,72 @@ function trayIcon(): Electron.NativeImage {
   return nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2 })
 }
 
-/** O grupo de versões novas da bandeja (veja `shared/update.ts` e `main/updater.ts`). */
+/** O grupo de versões novas da bandeja: a versão instalada e, quando há uma nova, o que fazer com ela. */
 export interface UpdateActions {
   /** Os itens de agora, no idioma escolhido: o menu é montado a cada abertura. */
   items(lang: Lang): UpdateItem[]
-  /** A preferência "Procurar novas versões". */
-  setEnabled(on: boolean): void
-  /** Procura na hora e devolve o texto da caixa de diálogo. */
-  checkNow(): Promise<{ message: string; detail?: string; error: boolean }>
   /** Fecha, instala a versão baixada e reabre. */
   install(): void
-  /** Abre a página do release da versão encontrada (modo manual). */
+  /** Abre a página do release da versão encontrada (modo manual; numa pasta protegida, avisa antes). */
   openRelease(): void
-  /** Esta cópia está numa pasta que pede administrador para atualizar: avisa antes de abrir a página. */
-  protectedCopy: boolean
 }
 
-/** Os itens de versão, ligados às ações. Ficam num grupo perto do fim, antes de "Sair". */
+/**
+ * Os itens de versão, ligados às ações. Procurar agora e a preferência ficam na tela de configurações; aqui, só o que pede
+ * uma ação: instalar ou baixar a versão nova.
+ */
 function updateMenu(updates: UpdateActions, lang: Lang): Electron.MenuItemConstructorOptions[] {
-  const t = strings(lang)
-  const openRelease = async (): Promise<void> => {
-    if (updates.protectedCopy) {
-      const r = await dialog.showMessageBox({
-        type: 'info',
-        title: 'Claude Buddy',
-        message: t.protectedTitle,
-        detail: t.protectedNotice,
-        buttons: [t.protectedOpen, t.cancel],
-        defaultId: 0,
-        cancelId: 1,
-        noLink: true
-      })
-      if (r.response !== 0) return
-    }
-    updates.openRelease()
-  }
-  return updates.items(lang).map((item): Electron.MenuItemConstructorOptions => {
+  return updates.items(lang).flatMap((item): Electron.MenuItemConstructorOptions[] => {
     switch (item.id) {
       case 'current':
-        return { label: menuText(item.label), enabled: false }
-      case 'enabled':
-        return { label: item.label, type: 'checkbox', checked: item.checked, click: (mi) => updates.setEnabled(mi.checked) }
-      case 'check':
-        return {
-          label: item.label,
-          enabled: item.enabled,
-          click: () =>
-            void updates.checkNow().then((m) =>
-              dialog.showMessageBox({ type: m.error ? 'warning' : 'info', title: 'Claude Buddy', message: m.message, detail: m.detail })
-            )
-        }
+        return [{ label: menuText(item.label), enabled: false }]
       case 'install':
-        return { label: item.label, click: () => updates.install() }
+        return [{ label: item.label, click: () => updates.install() }]
       case 'download':
-        return { label: item.label, click: () => void openRelease() }
+        return [{ label: item.label, click: () => updates.openRelease() }]
+      default:
+        return []
     }
   })
 }
 
+/** Na pasta protegida, a página do release só abre depois de explicar por que não dá para atualizar sozinho. */
+export async function confirmProtected(t: Strings, parent?: BrowserWindow): Promise<boolean> {
+  const options: Electron.MessageBoxOptions = {
+    type: 'info',
+    title: 'Claude Buddy',
+    message: t.protectedTitle,
+    detail: t.protectedNotice,
+    buttons: [t.protectedOpen, t.cancel],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  }
+  const r = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  return r.response === 0
+}
+
 export interface TrayActions {
+  /** Muda uma preferência: a mesma função da tela de configurações (salva, aplica e avisa as duas janelas). */
+  set(change: SettingChange): void
+  /** Consulta o uso do plano na hora. */
   refresh(): void
-  /** Reaplica o click-through depois de mudar a configuração. */
-  applyMouse(): void
-  /** Reenvia ao renderer as preferências que ele usa (trava, forçar animações). */
-  sendPrefs(): void
-  /** Liga, desliga ou reinicia a leitura do Windows (Spotify, Teams e tela cheia) conforme as configurações. */
-  applyWatcher(): void
-  /** Põe a janela no lugar e no tamanho do modo atual (widget solto ou faixa na barra de tarefas) e avisa o renderer. */
-  applyPlacement(): void
-  /** Procura as contas de novo e diz qual está ativa (o menu é montado a cada abertura). */
-  accounts(): { list: Account[]; active: Account | null }
-  /** Passa a acompanhar outra conta: dados novos, sessões zeradas. */
-  switchAccount(account: Account): void
-  /** Guarda uma pasta de conta de fora do home e passa para ela. */
-  addAccount(dir: string): void
-  /** A integração foi ligada ou desligada pelo menu: o aviso do card aparece ou some. */
-  integrationChanged(): void
+  /** Abre a tela de configurações (ou a traz para a frente). */
+  openSettings(): void
   /** Põe a faixa da barra de tarefas de volta por cima da barra, na hora. */
   raise(): void
   /** O idioma dos textos agora (o escolhido, ou o do Windows). */
   lang(): Lang
-  /** Escolheu outro idioma na bandeja: salva e avisa o renderer. */
-  setLang(lang: Lang): void
   updates: UpdateActions
 }
 
-export function createTray(win: BrowserWindow, settings: Settings, actions: TrayActions): Tray {
+/**
+ * O ícone da bandeja. O menu tem só o que se muda toda hora (modos, travar, esconder) e o atalho para a tela de
+ * configurações, onde fica o resto. Clique duplo no ícone também abre a tela.
+ */
+export function createTray(settings: Readonly<Settings>, actions: TrayActions): Tray {
   const tray = new Tray(trayIcon())
   tray.setToolTip('Claude Buddy')
-
-  const update = (patch: Partial<Settings>): void => {
-    Object.assign(settings, patch)
-    saveSettings(settings)
-  }
-
-  const opacityItem = (value: number): Electron.MenuItemConstructorOptions => ({
-    label: `${value * 100}%`,
-    type: 'radio',
-    checked: settings.opacity === value,
-    click: () => {
-      win.setOpacity(value)
-      update({ opacity: value })
-    }
-  })
 
   const flags = Object.fromEntries(
     LANGS.map((l) => [l, nativeImage.createFromBitmap(flagBitmap(l), { width: FLAG_SIZE, height: FLAG_SIZE, scaleFactor: 2 })])
@@ -213,144 +181,51 @@ export function createTray(win: BrowserWindow, settings: Settings, actions: Tray
   const languageItem = (lang: Lang): Electron.MenuItemConstructorOptions => ({
     // Os dois nomes: quem caiu no idioma errado acha o menu sem ler o outro.
     label: lang === 'en' ? 'Language / Idioma' : 'Idioma / Language',
-    submenu: LANGS.map(
-      (l): Electron.MenuItemConstructorOptions => ({
-        label: LANG_NAMES[l],
-        icon: flags[l],
-        type: 'radio',
-        checked: actions.lang() === l,
-        click: () => actions.setLang(l)
-      })
-    )
+    submenu: LANGS.map((l): Electron.MenuItemConstructorOptions => ({
+      label: LANG_NAMES[l],
+      icon: flags[l],
+      type: 'radio',
+      checked: lang === l,
+      click: () => actions.set({ key: 'lang', value: l })
+    }))
   })
 
-  const accountItem = (list: Account[], active: Account | null, t: Strings): Electron.MenuItemConstructorOptions => ({
-    label: t.account,
-    submenu: [
-      ...(list.length === 0 ? [{ label: t.noAccountFound, enabled: false }] : []),
-      ...list.map(
-        (acc): Electron.MenuItemConstructorOptions => ({
-          // Duas pastas com o mesmo nome (uma adicionada de fora): o caminho desfaz a dúvida.
-          label: menuText(list.filter((a) => a.label === acc.label).length > 1 ? `${acc.label} (${acc.dir})` : acc.label),
-          type: 'radio',
-          checked: !!active && sameDir(acc.dir, active.dir),
-          click: () => actions.switchAccount(acc)
-        })
-      ),
-      { type: 'separator' },
-      {
-        label: t.addFolder,
-        click: () =>
-          void pickAccountFolder(t).then((dir) => {
-            if (dir) actions.addAccount(dir)
-          })
-      }
-    ]
+  const toggle = (
+    label: string,
+    key: 'locked' | 'clickThrough' | 'hideBuddy',
+    checked: boolean
+  ): Electron.MenuItemConstructorOptions => ({
+    label,
+    type: 'checkbox',
+    checked,
+    click: (item) => actions.set({ key, value: item.checked })
   })
 
-  // Montado a cada abertura: contas novas e o estado da integração (mudado por fora, com npm run hooks:*) sempre atuais.
   const buildMenu = (): Menu => {
-    const { list, active } = actions.accounts()
     const lang = actions.lang()
     const t = strings(lang)
     return Menu.buildFromTemplate([
+      { label: t.settings, click: () => actions.openSettings() },
       languageItem(lang),
       { type: 'separator' },
-      {
-        label: t.lock,
-        type: 'checkbox',
-        checked: settings.locked,
-        click: (item) => {
-          update({ locked: item.checked })
-          actions.sendPrefs()
-        }
-      },
-      {
-        label: t.clickThrough,
-        type: 'checkbox',
-        checked: settings.clickThrough,
-        click: (item) => {
-          update({ clickThrough: item.checked })
-          actions.applyMouse()
-        }
-      },
+      toggle(t.lock, 'locked', settings.locked),
+      toggle(t.clickThrough, 'clickThrough', settings.clickThrough),
       {
         // Na faixa da barra de tarefas não há card para encolher.
         label: t.compact,
         type: 'checkbox',
         checked: settings.compact,
         enabled: !settings.taskbar,
-        click: (item) => {
-          update({ compact: item.checked })
-          actions.sendPrefs()
-        }
+        click: (item) => actions.set({ key: 'mode', value: item.checked ? 'compact' : 'normal' })
       },
       {
         label: t.taskbar,
         type: 'checkbox',
         checked: settings.taskbar,
-        click: (item) => {
-          update({ taskbar: item.checked })
-          actions.applyPlacement()
-          actions.applyWatcher()
-        }
+        click: (item) => actions.set({ key: 'mode', value: item.checked ? 'taskbar' : settings.compact ? 'compact' : 'normal' })
       },
-      {
-        label: t.hideBuddy,
-        type: 'checkbox',
-        checked: settings.hideBuddy,
-        click: (item) => {
-          update({ hideBuddy: item.checked })
-          // Na faixa, sem bonecos ela encolhe para só a pílula.
-          actions.applyPlacement()
-          actions.applyWatcher()
-        }
-      },
-      { label: t.opacity, submenu: [1, 0.8, 0.6].map(opacityItem) },
-      {
-        label: t.forceMotion,
-        type: 'checkbox',
-        checked: settings.forceMotion,
-        click: (item) => {
-          update({ forceMotion: item.checked })
-          actions.sendPrefs()
-        }
-      },
-      {
-        label: t.music,
-        type: 'checkbox',
-        checked: settings.music,
-        click: (item) => {
-          update({ music: item.checked })
-          actions.applyWatcher()
-        }
-      },
-      {
-        label: t.meeting,
-        type: 'checkbox',
-        checked: settings.meeting,
-        click: (item) => {
-          update({ meeting: item.checked })
-          actions.applyWatcher()
-        }
-      },
-      {
-        label: t.startWithWindows,
-        type: 'checkbox',
-        checked: app.getLoginItemSettings(loginItem()).openAtLogin,
-        click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, ...loginItem() })
-      },
-      accountItem(list, active, t),
-      {
-        // Marcado só com o hook em todas as contas; clicar com ele desmarcado instala em todas.
-        label: t.integration,
-        type: 'checkbox',
-        checked: integrationState(list) === 'all',
-        click: (item) => {
-          toggleIntegration(item.checked, list, t)
-          actions.integrationChanged()
-        }
-      },
+      toggle(t.hideBuddy, 'hideBuddy', settings.hideBuddy),
+      { type: 'separator' },
       { label: t.refresh, click: () => actions.refresh() },
       { type: 'separator' },
       ...updateMenu(actions.updates, lang),
@@ -366,6 +241,7 @@ export function createTray(win: BrowserWindow, settings: Settings, actions: Tray
     setTimeout(actions.raise, 150)
   }
   tray.on('click', raiseSoon)
+  tray.on('double-click', () => actions.openSettings())
   tray.on('right-click', () => {
     const menu = buildMenu()
     menu.once('menu-will-show', raiseSoon)

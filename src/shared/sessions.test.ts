@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GONE_AFTER_MS, IDLE_AFTER_MS, parseHookEvent, sameCrew, SessionTracker, toolToState } from './sessions'
-import { MAX_BUDDIES, type HookEvent } from './types'
+import type { HookEvent } from './types'
 
 const ev = (hook_event_name: HookEvent['hook_event_name'], session_id = 'a', tool_name?: string): HookEvent => ({
   hook_event_name,
@@ -174,16 +174,43 @@ describe('SessionTracker', () => {
     expect(t.crew(4)).toEqual([{ slot: 1, state: 'thinking' }])
   })
 
-  it(`no máximo ${MAX_BUDDIES} bonecos; a sessão com o evento mais antigo cede o lugar e volta quando outra fecha`, () => {
+  it(`no máximo 3 bonecos (o padrão); a sessão com o evento mais antigo cede o lugar e volta quando outra fecha`, () => {
     const t = new SessionTracker()
     t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
     t.apply(ev('PreToolUse', 'b', 'Read'), 1)
     t.apply(ev('PreToolUse', 'c', 'Edit'), 2)
     t.apply(ev('PreToolUse', 'd', 'WebSearch'), 3)
-    expect(t.crew(3)).toHaveLength(MAX_BUDDIES)
+    expect(t.crew(3)).toHaveLength(3)
     expect(states(t, 3)).toEqual({ 0: 'searching', 1: 'reading', 2: 'hammering' })
     t.apply(ev('SessionEnd', 'b'), 4)
     expect(states(t, 4)).toEqual({ 0: 'searching', 1: 'typing', 2: 'hammering' })
+  })
+
+  it('máximo maior: mais bonecos, cada um com o seu slot', () => {
+    const t = new SessionTracker()
+    t.setMax(6)
+    for (let i = 0; i < 7; i++) t.apply(ev('PreToolUse', `s${i}`, 'Bash'), i)
+    expect(t.crew(7).map((m) => m.slot)).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('baixar o máximo: ficam as sessões mais recentes, e quem continua no lugar não troca de cor', () => {
+    const t = new SessionTracker()
+    t.setMax(5)
+    for (let i = 0; i < 5; i++) t.apply(ev('PreToolUse', `s${i}`, 'Bash'), i)
+    t.apply(ev('PreToolUse', 's0', 'Read'), 10) // s0 (slot 0) volta a ser a mais recente
+    t.setMax(2)
+    // As duas mais recentes: s0 (slot 0, fica) e s4 (slot 4, que deixou de existir: ganha o slot 1).
+    expect(states(t, 11)).toEqual({ 0: 'reading', 1: 'typing' })
+    t.setMax(3)
+    expect(t.crew(12)).toHaveLength(3)
+  })
+
+  it('subir o máximo: quem esperava ganha boneco na hora', () => {
+    const t = new SessionTracker()
+    for (let i = 0; i < 4; i++) t.apply(ev('PreToolUse', `s${i}`, 'Bash'), i)
+    expect(t.crew(4)).toHaveLength(3)
+    t.setMax(4)
+    expect(t.crew(5)).toHaveLength(4)
   })
 
   it('sem eventos por 3 min, vai para a cadeira; por 30 min, vai embora', () => {

@@ -1,4 +1,4 @@
-import { app, ipcMain, powerMonitor, shell, type BrowserWindow, type Tray } from 'electron'
+import { app, ipcMain, nativeTheme, Notification, powerMonitor, shell, type BrowserWindow, type Tray } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path'
 import type { CrewMember, MediaStatus, MeetingReading, MeetingState, MusicState, UsageSnapshot } from '../shared/types'
 import { loadSettings, saveSettings } from './settings'
 import { createWindow } from './window'
-import { createTray, hookFile, offerIntegration } from './tray'
+import { confirmProtected, createTray, hookFile, loginItem, offerIntegration, pickAccountFolder, toggleIntegration } from './tray'
+import { createSettingsWindow, settingsBackground } from './settingsWindow'
 import { installEverywhere, integrationState, refreshHookCopy } from './integration'
 import { createMouseControl } from './mouse'
 import { createPlacement } from './placement'
@@ -14,6 +15,16 @@ import { mockUpdater, startMock } from './mock'
 import { createUpdater, updateMode } from './updater'
 import { checkMessage, INITIAL_UPDATE, updateItems, type UpdateMode } from '../shared/update'
 import { langFor, strings, type Lang } from '../shared/i18n'
+import {
+  isSettingsAction,
+  modeFlags,
+  modeOf,
+  parseSetting,
+  type ResolvedTheme,
+  type SettingChange,
+  type SettingsView
+} from '../shared/prefs'
+import { usageAlerts, type AlertMemory } from '../shared/alerts'
 import { startEventServer } from './events'
 import { createUsagePoller, credentialsPath, readToken } from './usage'
 import { findAccounts } from './accounts'
@@ -24,6 +35,8 @@ import { MEETING_GRACE_MS, MeetingTracker } from '../shared/meeting'
 import { startMediaWatcher, type WatchFlags } from './media'
 
 let win: BrowserWindow | null = null
+/** A tela de configurações, quando aberta. */
+let settingsWin: BrowserWindow | null = null
 let tray: Tray | null = null // referência global para o GC não sumir com o ícone
 
 let usage: UsageSnapshot = { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null }
@@ -99,6 +112,9 @@ function onMeeting(r: MeetingReading): void {
   if (!r.mic && !r.cam) meetingTimer = setTimeout(sendMeeting, MEETING_GRACE_MS + 50)
 }
 
+// O mesmo id do instalador (electron-builder.yml): sem ele, a notificação do uso sai com o nome do Electron.
+app.setAppUserModelId('dev.claudebuddy.widget')
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -106,24 +122,57 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     const settings = loadSettings()
+    sessions.setMax(settings.maxBuddies)
     refreshHookCopy(hookFile())
     win = createWindow(settings)
     /** O idioma escolhido na bandeja, ou o do Windows enquanto ninguém escolheu. */
     const lang = (): Lang => settings.lang ?? langFor(app.getPreferredSystemLanguages()[0] ?? app.getLocale())
+    /** O tema escolhido, ou o do Windows com "Sistema". */
+    const theme = (): ResolvedTheme =>
+      settings.theme === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : settings.theme
     const sendPrefs = (): void => {
-      const { locked, forceMotion, hideBuddy, compact } = settings
-      send('buddy:prefs', { locked, forceMotion, hideBuddy, compact, taskbar: place.taskbar(), lang: lang() })
+      const { locked, forceMotion, hideBuddy, compact, alertAt, maxBuddies } = settings
+      const prefs = {
+        locked,
+        forceMotion,
+        hideBuddy,
+        compact,
+        taskbar: place.taskbar(),
+        lang: lang(),
+        theme: theme(),
+        alertAt,
+        maxBuddies
+      }
+      send('buddy:prefs', prefs)
+      pushSettings()
     }
     // A tela mudou com o modo barra de tarefas ligado: a faixa já foi reposicionada; a altura pode ter mudado.
     const place = createPlacement(win, settings, sendPrefs, () => tray?.getBounds() ?? null)
     place.apply()
     const mouse = createMouseControl(win, settings, place)
+    /** Manda o estado de agora para a tela de configurações, se ela estiver aberta. */
+    function pushSettings(): void {
+      if (!settingsWin || settingsWin.isDestroyed()) return
+      settingsWin.webContents.send('buddy:settings', settingsView())
+    }
     /** Trocou de modo ou de largura (esconder o boneco muda a faixa): janela e renderer juntos. */
     const applyPlacement = (): void => {
       place.apply()
       sendPrefs()
     }
-    const onUsage = (u: UsageSnapshot): void => send('buddy:usage', (usage = u))
+    /** Quais barras já passaram do alerta (para a notificação avisar só uma vez). */
+    let alerted: AlertMemory = null
+    const onUsage = (u: UsageSnapshot): void => {
+      send('buddy:usage', (usage = u))
+      const r = usageAlerts(u, settings.alertAt, alerted)
+      alerted = r.seen
+      if (!settings.notify || r.fire.length === 0 || !Notification.isSupported()) return
+      const t = strings(lang())
+      const body = r.fire
+        .map((w) => (w === 'session' ? t.alertSession(settings.alertAt) : t.alertWeek(settings.alertAt)))
+        .join('\n')
+      new Notification({ title: t.alertTitle, body }).show()
+    }
     const mock = process.env.BUDDY_MOCK === '1'
 
     let poller: ReturnType<typeof createUsagePoller> | null = null
@@ -146,6 +195,7 @@ if (!app.requestSingleInstanceLock()) {
     const switchTo = (acc: Account | null): void => {
       if (sameAccount(acc, active)) return
       active = acc
+      alerted = null
       sessions.reset()
       setCrew(sessions.crew(Date.now()))
       startPoller()
@@ -166,6 +216,7 @@ if (!app.requestSingleInstanceLock()) {
       else if (labelOf(active) !== usage.account) onUsage({ ...usage, account: labelOf(active) })
       // Mudada por fora (npm run hooks:*, conta nova): o aviso acompanha a cada procura.
       syncIntegration()
+      pushSettings()
     }
     accounts = findAccounts(homedir(), settings.extraAccounts)
     active = chooseAccount(accounts, settings.account, DEFAULT_DIR)
@@ -214,48 +265,173 @@ if (!app.requestSingleInstanceLock()) {
     // Versões novas: só no app empacotado (em npm run dev não há o que atualizar), ou falso no modo mock.
     const mode: UpdateMode = !app.isPackaged
       ? 'auto'
-      : updateMode({ portableFile: process.env.PORTABLE_EXECUTABLE_FILE, appDir: dirname(process.execPath), fs: { writeFileSync, unlinkSync } })
+      : updateMode({
+          portableFile: process.env.PORTABLE_EXECUTABLE_FILE,
+          appDir: dirname(process.execPath),
+          fs: { writeFileSync, unlinkSync }
+        })
     const updates =
       app.isPackaged || mock
         ? createUpdater({
             updater: mock ? mockUpdater() : autoUpdater,
             mode,
             enabled: settings.checkUpdates,
-            openExternal: (url) => void shell.openExternal(url)
+            openExternal: (url) => void shell.openExternal(url),
+            onChange: () => pushSettings()
           })
         : null
     app.on('before-quit', () => updates?.stop())
-    tray = createTray(win, settings, {
+    /** Passa a acompanhar outra conta, guardada como a escolhida. */
+    const chooseAccountDir = (dir: string): void => {
+      const acc = accounts.find((a) => sameDir(a.dir, dir))
+      if (!acc) return
+      settings.account = acc.dir
+      saveSettings(settings)
+      switchTo(acc)
+    }
+    /** Guarda uma pasta de conta de fora do home e passa para ela. */
+    const addAccount = (dir: string): void => {
+      // Uma pasta do home escolhida pelo diálogo já está na lista: não precisa ser guardada.
+      const known = [...accounts.map((a) => a.dir), ...settings.extraAccounts].some((d) => sameDir(d, dir))
+      if (!known) settings.extraAccounts.push(dir)
+      settings.account = dir
+      saveSettings(settings)
+      syncAccounts()
+    }
+
+    /**
+     * Muda uma preferência, venha da bandeja ou da tela de configurações: salva, aplica no que depende dela e avisa as duas
+     * janelas (o `sendPrefs` do fim também atualiza a tela).
+     */
+    const applySetting = (c: SettingChange): void => {
+      const t = strings(lang())
+      switch (c.key) {
+        case 'lang':
+          settings.lang = c.value
+          break
+        case 'theme':
+          settings.theme = c.value
+          if (settingsWin && !settingsWin.isDestroyed()) settingsWin.setBackgroundColor(settingsBackground(theme()))
+          break
+        case 'mode':
+          Object.assign(settings, modeFlags(c.value, settings.compact))
+          saveSettings(settings)
+          applyPlacement()
+          applyWatcher()
+          return
+        case 'opacity':
+          settings.opacity = c.value
+          win?.setOpacity(c.value)
+          break
+        case 'alertAt':
+          settings.alertAt = c.value
+          alerted = null
+          break
+        case 'maxBuddies':
+          settings.maxBuddies = c.value
+          saveSettings(settings)
+          sessions.setMax(c.value)
+          setCrew(sessions.crew(Date.now()))
+          // A janela do widget (ou a faixa) muda de largura.
+          applyPlacement()
+          return
+        case 'account':
+          chooseAccountDir(c.value)
+          pushSettings()
+          return
+        case 'clickThrough':
+          settings.clickThrough = c.value
+          saveSettings(settings)
+          mouse.apply()
+          pushSettings()
+          return
+        case 'hideBuddy':
+          settings.hideBuddy = c.value
+          saveSettings(settings)
+          // Na faixa, sem bonecos ela encolhe para só a pílula.
+          applyPlacement()
+          applyWatcher()
+          return
+        case 'music':
+        case 'meeting':
+          settings[c.key] = c.value
+          saveSettings(settings)
+          applyWatcher()
+          pushSettings()
+          return
+        case 'checkUpdates':
+          settings.checkUpdates = c.value
+          updates?.setEnabled(c.value)
+          break
+        case 'startWithWindows':
+          app.setLoginItemSettings({ openAtLogin: c.value, ...loginItem() })
+          pushSettings()
+          return
+        case 'integration':
+          syncAccounts()
+          toggleIntegration(c.value, accounts, t)
+          syncIntegration()
+          pushSettings()
+          return
+        default:
+          settings[c.key] = c.value
+      }
+      saveSettings(settings)
+      sendPrefs()
+    }
+
+    const openRelease = async (parent?: BrowserWindow): Promise<void> => {
+      if (mode === 'protected' && !(await confirmProtected(strings(lang()), parent))) return
+      updates?.openRelease()
+    }
+
+    function settingsView(): SettingsView {
+      return {
+        lang: lang(),
+        theme: settings.theme,
+        resolvedTheme: theme(),
+        startWithWindows: app.getLoginItemSettings(loginItem()).openAtLogin,
+        mode: modeOf(settings),
+        locked: settings.locked,
+        clickThrough: settings.clickThrough,
+        opacity: settings.opacity,
+        alertAt: settings.alertAt,
+        notify: settings.notify,
+        hideBuddy: settings.hideBuddy,
+        maxBuddies: settings.maxBuddies,
+        forceMotion: settings.forceMotion,
+        music: settings.music,
+        meeting: settings.meeting,
+        accounts: accounts.map((a) => ({ dir: a.dir, label: a.label })),
+        account: active?.dir ?? null,
+        integration: accounts.length > 0 ? integrationState(accounts) : 'none',
+        version: app.getVersion(),
+        updates: {
+          packaged: !!updates,
+          manual: mode !== 'auto',
+          enabled: settings.checkUpdates,
+          state: updates?.state() ?? INITIAL_UPDATE
+        }
+      }
+    }
+
+    const openSettings = (): void => {
+      if (settingsWin && !settingsWin.isDestroyed()) {
+        if (settingsWin.isMinimized()) settingsWin.restore()
+        settingsWin.focus()
+        return
+      }
+      syncAccounts()
+      settingsWin = createSettingsWindow(theme())
+      settingsWin.on('closed', () => (settingsWin = null))
+    }
+
+    tray = createTray(settings, {
+      set: applySetting,
       refresh: () => poller?.refresh(),
-      applyMouse: mouse.apply,
-      sendPrefs,
-      applyWatcher,
-      applyPlacement,
-      accounts: () => {
-        syncAccounts()
-        return { list: accounts, active }
-      },
-      switchAccount: (acc) => {
-        settings.account = acc.dir
-        saveSettings(settings)
-        switchTo(acc)
-      },
-      addAccount: (dir) => {
-        // Uma pasta do home escolhida pelo diálogo já está na lista: não precisa ser guardada.
-        const known = [...accounts.map((a) => a.dir), ...settings.extraAccounts].some((d) => sameDir(d, dir))
-        if (!known) settings.extraAccounts.push(dir)
-        settings.account = dir
-        saveSettings(settings)
-        syncAccounts()
-      },
-      integrationChanged: () => syncIntegration(),
+      openSettings,
       raise: place.raise,
       lang,
-      setLang: (l) => {
-        settings.lang = l
-        saveSettings(settings)
-        sendPrefs()
-      },
       updates: {
         items: (l) =>
           updateItems({
@@ -266,21 +442,47 @@ if (!app.requestSingleInstanceLock()) {
             enabled: settings.checkUpdates,
             state: updates?.state() ?? INITIAL_UPDATE
           }),
-        setEnabled: (on) => {
-          settings.checkUpdates = on
-          saveSettings(settings)
-          updates?.setEnabled(on)
-        },
-        checkNow: async () => {
-          if (!updates) return { message: strings(lang()).devNoUpdates, error: false }
-          const outcome = await updates.checkNow()
-          return { ...checkMessage(outcome, app.getVersion(), mode, updates.state(), lang()), error: outcome.kind === 'error' }
-        },
         install: () => updates?.install(),
-        openRelease: () => updates?.openRelease(),
-        protectedCopy: mode === 'protected'
+        openRelease: () => void openRelease()
       }
     })
+
+    // O tema do Windows mudou: com "Sistema", o widget e a tela acompanham.
+    nativeTheme.on('updated', () => {
+      if (settings.theme !== 'system') return
+      if (settingsWin && !settingsWin.isDestroyed()) settingsWin.setBackgroundColor(settingsBackground(theme()))
+      sendPrefs()
+    })
+
+    // ---------- tela de configurações ----------
+    // Cada pedido confere que veio da tela (não do widget nem de outra página) e passa por `parseSetting`.
+    const fromSettings = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
+      !!settingsWin && !settingsWin.isDestroyed() && e.sender === settingsWin.webContents
+    ipcMain.on('buddy:settings-ready', (e) => {
+      if (fromSettings(e)) pushSettings()
+    })
+    ipcMain.on('buddy:set', (e, raw: unknown) => {
+      if (!fromSettings(e)) return
+      const change = parseSetting(raw)
+      if (change) applySetting(change)
+    })
+    ipcMain.on('buddy:settings-action', (e, action: unknown) => {
+      if (!fromSettings(e) || !isSettingsAction(action)) return
+      const parent = settingsWin ?? undefined
+      if (action === 'addAccount') {
+        void pickAccountFolder(strings(lang()), parent).then((dir) => {
+          if (dir) addAccount(dir)
+        })
+      } else if (action === 'installUpdate') updates?.install()
+      else void openRelease(parent)
+    })
+    ipcMain.handle('buddy:check-updates', async (e) => {
+      if (!fromSettings(e)) return null
+      if (!updates) return { message: strings(lang()).devNoUpdates, error: false }
+      const outcome = await updates.checkNow()
+      return { ...checkMessage(outcome, app.getVersion(), mode, updates.state(), lang()), error: outcome.kind === 'error' }
+    })
+
     // Sem posição salva, a faixa começa colada à bandeja: o ícone só tem lugar depois de criado (e o Windows demora um
     // pouco para posicioná-lo).
     if (settings.taskbar && settings.taskbarRight === undefined) {
@@ -302,7 +504,10 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('buddy:setup', (e) => {
       if (e.sender !== win?.webContents) return
       syncAccounts()
-      void offerIntegration(accounts, strings(lang())).then(syncIntegration)
+      void offerIntegration(accounts, strings(lang())).then(() => {
+        syncIntegration()
+        pushSettings()
+      })
     })
 
     const events = startEventServer((e) => {

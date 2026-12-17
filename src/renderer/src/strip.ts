@@ -1,5 +1,6 @@
 import { PILL_W, pillRight, slotX, type StripLayout } from '../../shared/taskbar'
-import { MAX_BUDDIES, type BuddyState, type CrewMember } from '../../shared/types'
+import { DEFAULT_MAX_BUDDIES } from '../../shared/prefs'
+import type { BuddyState, CrewMember } from '../../shared/types'
 import { animationFor, type AnimName } from './sprites'
 import { ART } from './sprites/types'
 
@@ -107,7 +108,7 @@ export class StripStage {
   /** Mudou a tela (escala, altura da barra) ou escondeu os bonecos: os passeios acabam e cada um aparece no lugar. */
   setLayout(layout: StripLayout | null): void {
     const next = layout && layout.unit > 0 ? layout : null
-    const key = (l: StripLayout | null): string => (l ? `${l.unit}:${l.scale}:${l.height}:${l.lift}:${l.width}` : '')
+    const key = (l: StripLayout | null): string => (l ? `${l.unit}:${l.scale}:${l.height}:${l.lift}:${l.width}:${l.perSide}` : '')
     if (key(next) === key(this.layout)) return
     this.layout = next
     this.trips.clear()
@@ -189,7 +190,7 @@ export class StripStage {
   /** Quem chega fica do lado esquerdo (como antes), no primeiro lugar livre; cheio, do outro lado. */
   private arrival(): Home {
     const left = this.count('left')
-    return left < MAX_BUDDIES ? { side: 'left', i: left } : { side: 'right', i: this.count('right') }
+    return left < (this.layout?.perSide ?? DEFAULT_MAX_BUDDIES) ? { side: 'left', i: left } : { side: 'right', i: this.count('right') }
   }
 
   private count(side: Side): number {

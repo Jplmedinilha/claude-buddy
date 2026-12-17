@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pillRight, ROOF_ART, slotX, stripLayout, type StripLayout } from '../../shared/taskbar'
-import { BUDDY_STATES, MAX_BUDDIES, type BuddyState, type CrewMember } from '../../shared/types'
+import { BUDDY_STATES, type BuddyState, type CrewMember } from '../../shared/types'
 import { ART } from './sprites/types'
 import { StripStage, type Home, type Side } from './strip'
 
@@ -163,7 +163,7 @@ describe('StripStage: passeios', () => {
       for (let step = 0; step < 150; step++) {
         t += 500 + Math.floor(rng() * 8_000)
         if (rng() < 0.2) {
-          const states = Array.from({ length: MAX_BUDDIES }, () =>
+          const states = Array.from({ length: 3 }, () =>
             rng() < 0.35 ? null : BUDDY_STATES[Math.floor(rng() * BUDDY_STATES.length)]
           )
           s.setCrew(crew(...states), t)

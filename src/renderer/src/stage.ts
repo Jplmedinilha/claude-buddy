@@ -1,7 +1,7 @@
-import { WIN, type Rect } from '../../shared/layout'
+import type { Rect } from '../../shared/layout'
 import { BUDDY_STATES, type BuddyState, type CrewMember } from '../../shared/types'
 import { ANIMATIONS, type AnimName } from './sprites'
-import { LEFT_RESERVE, placesFor, REST_IDS, type Floor, type Places, type RestId, type Spot } from './world'
+import { flippedRest, LEFT_RESERVE, placesFor, type Floor, type Places, type RestId, type Spot } from './world'
 
 /**
  * O palco: decide onde cada bonequinho fica e quando dois fazem uma cena juntos. Lógica pura (o tempo e o acaso
@@ -129,6 +129,7 @@ const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.
 
 export class Stage {
   private card: Rect = { x: 0, y: 0, w: 0, h: 0 }
+  private maxBuddies = 3
   private places: Places = placesFor(this.card)
   private readonly members = new Map<number, Member>()
   /** Slot → quando saiu. Vai andando até a saída e some. */
@@ -153,16 +154,23 @@ export class Stage {
     return this.places
   }
 
-  /** A segunda cadeira só aparece quando há mais de um boneco. */
-  get showsChair2(): boolean {
-    return this.members.size + this.leaving.size >= 2
+  /**
+   * As cadeiras para desenhar: a de sempre; a segunda com companhia; as extras quando há bonecos para elas (4, 5, 6) e
+   * sempre que alguém está sentado numa (ninguém senta no ar).
+   */
+  chairs(): RestId[] {
+    const count = this.members.size + this.leaving.size
+    const byCount: Partial<Record<RestId, number>> = { chair: 1, chair2: 2, chair3: 4, chair4: 5, chair5: 6 }
+    const sitting = new Set([...this.members.values()].map((m) => (m.state === 'idle' ? m.home : null)))
+    return this.places.restIds.filter((id) => id !== 'perch' && (count >= (byCount[id] ?? Infinity) || sitting.has(id)))
   }
 
-  /** Trocou o card (modo compacto): os lugares mudam na hora e a cena em andamento acaba. */
-  setCard(card: Rect, now: number): void {
-    if (sameRect(card, this.card)) return
+  /** Trocou o card (modo compacto) ou o máximo de bonecos: os lugares mudam na hora e a cena em andamento acaba. */
+  setCard(card: Rect, now: number, maxBuddies = this.maxBuddies): void {
+    if (sameRect(card, this.card) && maxBuddies === this.maxBuddies) return
     this.card = card
-    this.places = placesFor(card)
+    this.maxBuddies = maxBuddies
+    this.places = placesFor(card, maxBuddies)
     this.endScene(now)
     this.assign()
     this.version++
@@ -304,7 +312,7 @@ export class Stage {
     if (actor?.goal) return actor.goal
     if (m.state !== 'idle' && m.desk !== null) return { spot: this.places.work[m.desk], anim: m.state, flip: false, sync: false }
     const home = m.home ?? 'chair'
-    return { spot: this.places.rest[home], anim: home === 'perch' ? 'perched' : 'idle', flip: home === 'chair2', sync: false }
+    return { spot: this.places.rest[home], anim: home === 'perch' ? 'perched' : 'idle', flip: flippedRest(home), sync: false }
   }
 
   /**
@@ -312,7 +320,7 @@ export class Stage {
    * com companhia): de vez em quando ele levanta e vai sentar na beirada, e depois volta.
    */
   private restIds(): readonly RestId[] {
-    return this.members.size >= 2 ? REST_IDS : ['chair', 'perch']
+    return this.members.size >= 2 ? this.places.restIds : ['chair', 'perch']
   }
 
   private deskSpan(i: number): Span {
@@ -321,7 +329,7 @@ export class Stage {
 
   private homeSpan(id: RestId): Span {
     if (id === 'perch') return spanAt(ANIMATIONS.perched.bounds!, this.places.rest.perch, false, this.unit)
-    return spanAt(SEATED_BOUNDS, this.places.rest[id], id === 'chair2', this.unit)
+    return spanAt(SEATED_BOUNDS, this.places.rest[id], flippedRest(id), this.unit)
   }
 
   private actorGoals(): Map<number, Goal> {
@@ -423,8 +431,8 @@ export class Stage {
     const { card } = this
     const inside =
       goal.spot.floor === 'card'
-        ? goal.spot.x >= card.x + 8 && goal.spot.x <= card.x + card.w - 8 && span.r <= WIN.w
-        : span.l >= card.x + card.w && span.r <= WIN.w
+        ? goal.spot.x >= card.x + 8 && goal.spot.x <= card.x + card.w - 8 && span.r <= this.places.width
+        : span.l >= card.x + card.w && span.r <= this.places.width
     if (!inside || overlaps(span, reservedSpan(card))) return false
     for (const [slot, m] of this.members) {
       if (exclude.includes(slot)) continue

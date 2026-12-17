@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { SettingsView } from '../shared/prefs'
 import type { BuddyApi, CrewMember, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../shared/types'
 
 /** Assina um canal main → renderer e devolve a função que cancela a assinatura. */
@@ -21,7 +22,12 @@ const api: BuddyApi = {
   setupIntegration: () => ipcRenderer.send('buddy:setup'),
   setInteractive: (interactive) => ipcRenderer.send('buddy:interactive', interactive),
   setAlwaysInteractive: (interactive) => ipcRenderer.send('buddy:interactive-always', interactive),
-  drag: (active) => ipcRenderer.send('buddy:drag', active)
+  drag: (active) => ipcRenderer.send('buddy:drag', active),
+  onSettings: subscribe<SettingsView>('buddy:settings'),
+  settingsReady: () => ipcRenderer.send('buddy:settings-ready'),
+  set: (change) => ipcRenderer.send('buddy:set', change),
+  settingsAction: (action) => ipcRenderer.send('buddy:settings-action', action),
+  checkUpdates: () => ipcRenderer.invoke('buddy:check-updates')
 }
 
 contextBridge.exposeInMainWorld('buddy', api)

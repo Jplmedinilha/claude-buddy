@@ -1,16 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LOCALE } from '../../shared/i18n'
+import { DEFAULT_ALERT, DEFAULT_MAX_BUDDIES } from '../../shared/prefs'
 import { cardFor } from '../../shared/layout'
 import type { BuddyState, CrewMember, MeetingState, MusicState, UsageSnapshot, WidgetPrefs } from '../../shared/types'
 import { Crew, type PlayRequest } from './components/Crew'
 import { DebugPanel } from './components/DebugPanel'
 import { TaskbarStrip } from './components/TaskbarStrip'
-import { UsageCard } from './components/UsageCard'
+import { AlertLevel, UsageCard } from './components/UsageCard'
 import { PLAY_SETUP, withDebug } from './debug'
 import type { Play } from './stage'
 
 const LOADING: UsageSnapshot = { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null }
-const DEFAULT_PREFS: WidgetPrefs = { locked: false, forceMotion: false, hideBuddy: false, compact: false, taskbar: null, lang: 'pt' }
+const DEFAULT_PREFS: WidgetPrefs = {
+  locked: false,
+  forceMotion: false,
+  hideBuddy: false,
+  compact: false,
+  taskbar: null,
+  lang: 'pt',
+  theme: 'dark',
+  alertAt: DEFAULT_ALERT,
+  maxBuddies: DEFAULT_MAX_BUDDIES
+}
 const PLAYING: MusicState = { playing: true, headphones: true }
 
 export function App() {
@@ -50,6 +61,11 @@ export function App() {
     document.documentElement.lang = LOCALE[prefs.lang]
   }, [prefs.lang])
 
+  // As cores do card e da pílula seguem o tema (styles.css).
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs.theme
+  }, [prefs.theme])
+
   // "Reseta às…" e a marquinha de "agora" andam sozinhos.
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000)
@@ -83,25 +99,28 @@ export function App() {
   // Na faixa da barra de tarefas não cabe o painel de debug: ele só abre com o widget solto.
   if (prefs.taskbar) {
     return (
-      <TaskbarStrip
-        usage={usage}
-        now={now}
-        crew={shown}
-        height={prefs.taskbar.height}
-        roof={prefs.taskbar.roof}
-        locked={prefs.locked}
-        hideBuddy={prefs.hideBuddy}
-        forceMotion={prefs.forceMotion}
-        music={forcedMusic ? PLAYING : music}
-        meeting={shownMeeting}
-        setup={setup}
-        lang={prefs.lang}
-      />
+      <AlertLevel.Provider value={prefs.alertAt}>
+        <TaskbarStrip
+          usage={usage}
+          now={now}
+          crew={shown}
+          height={prefs.taskbar.height}
+          roof={prefs.taskbar.roof}
+          locked={prefs.locked}
+          hideBuddy={prefs.hideBuddy}
+          forceMotion={prefs.forceMotion}
+          music={forcedMusic ? PLAYING : music}
+          meeting={shownMeeting}
+          setup={setup}
+          lang={prefs.lang}
+          maxBuddies={prefs.maxBuddies}
+        />
+      </AlertLevel.Provider>
     )
   }
 
   return (
-    <>
+    <AlertLevel.Provider value={prefs.alertAt}>
       <UsageCard
         usage={usage}
         locked={prefs.locked}
@@ -121,6 +140,7 @@ export function App() {
           music={forcedMusic ? PLAYING : music}
           meeting={shownMeeting}
           play={play}
+          maxBuddies={prefs.maxBuddies}
         />
       )}
       {debug ? (
@@ -134,8 +154,9 @@ export function App() {
           onMusic={setForcedMusic}
           meeting={forcedMeeting}
           onMeeting={setForcedMeeting}
+          maxBuddies={prefs.maxBuddies}
         />
       ) : null}
-    </>
+    </AlertLevel.Provider>
   )
 }

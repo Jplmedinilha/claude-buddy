@@ -55,6 +55,8 @@ describe('isHigh', () => {
   it('fica vermelho só acima de 80%', () => {
     expect(isHigh(80)).toBe(false)
     expect(isHigh(81)).toBe(true)
+    expect(isHigh(75, 70)).toBe(true)
+    expect(isHigh(85, 90)).toBe(false)
   })
   it('constantes das janelas', () => {
     expect(FIVE_H).toBe(5 * 3600_000)

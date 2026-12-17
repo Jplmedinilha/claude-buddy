@@ -125,6 +125,8 @@ interface StripProps {
   /** Falta ligar a integração com o Claude Code: um "!" na quina da pílula abre a ativação. */
   setup: boolean
   lang: Lang
+  /** Lugares de cada lado da pílula. */
+  maxBuddies: number
 }
 
 /**
@@ -132,9 +134,9 @@ interface StripProps {
  * em quando um passeia: anda em cima da pílula, senta na beirada dela, troca de lado (veja `strip.ts`).
  */
 export function TaskbarStrip(props: Readonly<StripProps>) {
-  const { usage, now, crew, height, roof, locked, hideBuddy, forceMotion, music, meeting, setup, lang } = props
+  const { usage, now, crew, height, roof, locked, hideBuddy, forceMotion, music, meeting, setup, lang, maxBuddies } = props
   const t = strings(lang)
-  const layout = stripLayout(height, window.devicePixelRatio || 1, !hideBuddy, roof)
+  const layout = stripLayout(height, window.devicePixelRatio || 1, !hideBuddy, roof, maxBuddies)
   const stageRef = useRef<StripStage | null>(null)
   stageRef.current ??= new StripStage()
   const stage = stageRef.current

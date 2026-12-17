@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLang, type Lang } from '../shared/i18n'
+import { ALERT_LEVELS, clampBuddies, DEFAULT_ALERT, DEFAULT_MAX_BUDDIES, OPACITIES, THEMES, type Theme } from '../shared/prefs'
 
 export interface Settings {
   x?: number
@@ -32,8 +33,16 @@ export interface Settings {
   extraAccounts: string[]
   /** Procura versões novas no GitHub sozinho ("Procurar novas versões"). Desligada, só o "Procurar agora" consulta. */
   checkUpdates: boolean
-  /** Idioma escolhido na bandeja. Ausente = o do Windows (`langFor`). */
+  /** Idioma escolhido nas configurações. Ausente = o do Windows (`langFor`). */
   lang?: Lang
+  /** Tema do card, da pílula e da janela de configurações. */
+  theme: Theme
+  /** Acima de quanto (%) as barras ficam vermelhas. */
+  alertAt: number
+  /** Notificação do Windows quando a sessão ou a semana passam de `alertAt`. */
+  notify: boolean
+  /** Quantos bonecos aparecem, um por sessão (1 a `BUDDY_LIMIT`). */
+  maxBuddies: number
 }
 
 /**
@@ -51,7 +60,11 @@ const DEFAULTS: Settings = {
   compact: false,
   taskbar: true,
   extraAccounts: [],
-  checkUpdates: true
+  checkUpdates: true,
+  theme: 'system',
+  alertAt: DEFAULT_ALERT,
+  notify: false,
+  maxBuddies: DEFAULT_MAX_BUDDIES
 }
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
@@ -64,6 +77,11 @@ export function loadSettings(): Settings {
     if (typeof s.taskbarRight !== 'number' || !Number.isFinite(s.taskbarRight)) delete s.taskbarRight
     if (typeof s.checkUpdates !== 'boolean') s.checkUpdates = DEFAULTS.checkUpdates
     if (!isLang(s.lang)) delete s.lang
+    if (!THEMES.includes(s.theme)) s.theme = DEFAULTS.theme
+    if (!(ALERT_LEVELS as readonly number[]).includes(s.alertAt)) s.alertAt = DEFAULTS.alertAt
+    if (typeof s.notify !== 'boolean') s.notify = DEFAULTS.notify
+    if (!(OPACITIES as readonly number[]).includes(s.opacity)) s.opacity = DEFAULTS.opacity
+    s.maxBuddies = clampBuddies(s.maxBuddies)
     return s
   } catch {
     return { ...DEFAULTS, extraAccounts: [] }

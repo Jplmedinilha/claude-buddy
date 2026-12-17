@@ -1,4 +1,5 @@
-import { HOOK_EVENTS, MAX_BUDDIES, type BuddyState, type CrewMember, type HookEvent } from './types'
+import { DEFAULT_MAX_BUDDIES } from './prefs'
+import { HOOK_EVENTS, type BuddyState, type CrewMember, type HookEvent } from './types'
 
 /** Sessão sem eventos por este tempo conta como parada (o Claude Code não avisa quando o usuário interrompe). */
 export const IDLE_AFTER_MS = 3 * 60 * 1000
@@ -55,13 +56,26 @@ export const sameCrew = (a: readonly CrewMember[], b: readonly CrewMember[]): bo
   a.length === b.length && a.every((m, i) => m.slot === b[i].slot && m.state === b[i].state)
 
 /**
- * Estado por sessão do Claude Code: cada sessão ganha um bonequinho (até `MAX_BUDDIES`) e fica com o mesmo slot,
+ * Estado por sessão do Claude Code: cada sessão ganha um bonequinho (até o máximo, `setMax`) e fica com o mesmo slot,
  * e portanto a mesma cor, até fechar. Com mais sessões que bonecos, a que mandou evento há mais tempo cede o lugar.
  */
 export class SessionTracker {
   private readonly sessions = new Map<string, Session>()
   /** Slot do último boneco que sobrou. Sem sessões, é ele que fica na cadeira, para não trocar de cor. */
   private lastSlot = 0
+  private max = DEFAULT_MAX_BUDDIES
+
+  /**
+   * Mudou o máximo de bonecos. As sessões com evento mais recente ficam com os lugares: quem já tinha boneco num lugar que
+   * continua existindo não troca de cor, e quem sobrou espera um lugar vagar.
+   */
+  setMax(max: number): void {
+    this.max = max
+    const top = new Set([...this.sessions.values()].sort((a, b) => b.at - a.at).slice(0, max))
+    for (const s of this.sessions.values()) if (s.slot !== null && (!top.has(s) || s.slot >= max)) s.slot = null
+    if (this.lastSlot >= max) this.lastSlot = 0
+    for (const s of top) s.slot ??= this.freeSlot()
+  }
 
   /** Esquece todas as sessões (trocou de conta): fica um boneco só, parado, com a cor de sempre. */
   reset(): void {
@@ -100,7 +114,7 @@ export class SessionTracker {
   private freeSlot(): number | null {
     const used = new Set(this.slotted().map((s) => s.slot))
     if (used.size === 0) return this.lastSlot
-    for (let slot = 0; slot < MAX_BUDDIES; slot++) if (!used.has(slot)) return slot
+    for (let slot = 0; slot < this.max; slot++) if (!used.has(slot)) return slot
     return null
   }
 
