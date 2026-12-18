@@ -1,4 +1,5 @@
 import type { Lang } from './i18n'
+import type { FestivePrefs } from './festive'
 import type { BuddyLife } from './life'
 import type { ResolvedTheme, SettingChange, SettingsAction, SettingsView } from './prefs'
 import type { ShowLevel, Workday } from './workday'
@@ -132,6 +133,7 @@ export interface WidgetPrefs {
   clickThrough: boolean
   workday: Workday
   life: BuddyLife
+  festive: FestivePrefs
   /** Só no `dev:mock`: o relógio acelerado do expediente. */
   clock?: FastClock
 }

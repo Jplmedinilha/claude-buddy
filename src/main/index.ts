@@ -179,12 +179,13 @@ if (!app.requestSingleInstanceLock()) {
     const theme = (): ResolvedTheme =>
       settings.theme === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : settings.theme
     const sendPrefs = (): void => {
-      const { locked, forceMotion, hideBuddy, compact, alertAt, maxBuddies, clickThrough, workday, life } = settings
+      const { locked, forceMotion, hideBuddy, compact, alertAt, maxBuddies, clickThrough, workday, life, festive } = settings
       const prefs: WidgetPrefs = {
         locked,
         clickThrough,
         workday,
         life,
+        festive,
         forceMotion,
         hideBuddy,
         compact,
@@ -504,6 +505,9 @@ if (!app.requestSingleInstanceLock()) {
         case 'workday':
           settings.workday = c.value
           break
+        case 'festive':
+          settings.festive = c.value
+          break
         case 'life':
           settings.life = c.value
           applyWatcher()
@@ -591,6 +595,7 @@ if (!app.requestSingleInstanceLock()) {
         guardBlocks: readGuardBlocks(guardLogFile()),
         workday: settings.workday,
         life: settings.life,
+        festive: settings.festive,
         taskbar: settings.taskbar,
         displays: displayList(),
         taskbarDisplay: stripDisplay(settings).id,

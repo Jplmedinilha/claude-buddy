@@ -17,6 +17,7 @@ describe('parseSetting', () => {
     [{ key: 'integration', value: true }],
     [{ key: 'workday', value: DEFAULT_WORKDAY }],
     [{ key: 'life', value: DEFAULT_LIFE }],
+    [{ key: 'festive', value: { enabled: false, off: ['easter'], dates: { christmas: { start: '12-05', end: '12-24' } } } }],
     [{ key: 'guard', value: { enabled: true, kinds: ['cpf', 'email', 'health'], files: false, mode: 'strict', redact: false, review: true } }]
   ])('aceita %j', (raw) => {
     expect(parseSetting(raw)).toEqual(raw)
@@ -38,6 +39,8 @@ describe('parseSetting', () => {
     [{ key: 'workday', value: { ...DEFAULT_WORKDAY, start: 1020, end: 480 } }],
     [{ key: 'workday', value: { ...DEFAULT_WORKDAY, lunch: { enabled: true, start: 300, end: 360 } } }],
     [{ key: 'life', value: { ...DEFAULT_LIFE, beerAt: -1 } }],
+    [{ key: 'festive', value: true }],
+    [{ key: 'festive', value: { enabled: 1, off: [] } }],
     [{ key: 'guard', value: true }],
     [{ key: 'guard', value: { enabled: 1, kinds: [] } }],
     [{ key: 'guard', value: { enabled: true, kinds: [], mode: 'paranoico' } }],

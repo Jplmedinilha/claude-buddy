@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { FESTIVE_KINDS, type FestiveKind } from '../../../shared/festive'
 import type { Mood } from '../../../shared/mood'
 import type { BuddyState, MeetingState } from '../../../shared/types'
 import { SHOW_LEVELS, type ShowLevel } from '../../../shared/workday'
@@ -26,6 +27,8 @@ export interface LifeDebug {
   /** Dia da semana forçado (0 = domingo). */
   weekday: number | null
   mood: Mood | null
+  /** Roupa forçada (`null` = a da época). */
+  costume: FestiveKind | null
 }
 
 const HOUR = 3_600_000
@@ -183,6 +186,15 @@ export function DebugPanel({
       {MOODS.map((m) => (
         <button key={m} type="button" aria-pressed={life.mood === m} onClick={() => onLife({ ...life, mood: m })}>
           {m}
+        </button>
+      ))}
+      <span className="debug__break" />
+      <button type="button" aria-pressed={life.costume === null} onClick={() => onLife({ ...life, costume: null })}>
+        roupa real
+      </button>
+      {FESTIVE_KINDS.map((k) => (
+        <button key={k} type="button" aria-pressed={life.costume === k} onClick={() => onLife({ ...life, costume: k })}>
+          {k}
         </button>
       ))}
     </div>

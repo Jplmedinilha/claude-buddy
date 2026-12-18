@@ -39,6 +39,7 @@ const DEFAULT_PREFS: WidgetPrefs = {
   clickThrough: true,
   workday: DEFAULT_WORKDAY,
   life: DEFAULT_LIFE,
+  festive: DEFAULT_FESTIVE,
   forceMotion: false,
   hideBuddy: false,
   compact: false,
@@ -75,7 +76,7 @@ export function App() {
   const [debug, setDebug] = useState(false)
   const [now, setNow] = useState(Date.now)
   /** Debug: deslocamento do horário, dia da semana e humor forçados. */
-  const [lifeDebug, setLifeDebug] = useState<LifeDebug>({ offsetMs: 0, weekday: null, mood: null })
+  const [lifeDebug, setLifeDebug] = useState<LifeDebug>({ offsetMs: 0, weekday: null, mood: null, costume: null })
   /** Os fogos no ar (`n` troca o componente a cada show). */
   const [show, setShow] = useState<(ShowSpec & { n: number }) | null>(null)
   const [party, setParty] = useState<CelebrateRequest | null>(null)
@@ -252,7 +253,7 @@ export function App() {
     minute,
     life,
     party: partyDay(date.getDay(), life),
-    costume: festiveOn(date, DEFAULT_FESTIVE),
+    costume: lifeDebug.costume ?? festiveOn(date, prefs.festive),
     mood: lifeDebug.mood ?? (life.sweat ? mood : 'calm'),
     tired: overtime ? tired : new Set(),
     headlamp: overtime && headlampHour(minute),

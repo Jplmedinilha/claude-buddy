@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DEFAULT_FESTIVE, parseFestive, type FestivePrefs } from '../shared/festive'
 import { isLang, type Lang } from '../shared/i18n'
 import { DEFAULT_LIFE, parseLife, type BuddyLife } from '../shared/life'
 import { DEFAULT_GUARD, GUARD_KINDS, parseGuard, withNewKinds, type GuardKind, type GuardPrefs } from '../shared/guard'
@@ -55,6 +56,8 @@ export interface Settings {
   workday: Workday
   /** Videogame, cerveja, chapéu, suor, festa no reset, cochilo, alongamento e clique. */
   life: BuddyLife
+  /** Roupas festivas: só o que a pessoa mudou (festas desligadas e datas). */
+  festive: FestivePrefs
   /** O filtro de dados pessoais (`hooks/buddy-guard.js`): ligado em todas as contas e o que ele procura. */
   guard: GuardPrefs
   /**
@@ -88,6 +91,7 @@ const DEFAULTS: Settings = {
   maxBuddies: DEFAULT_MAX_BUDDIES,
   workday: DEFAULT_WORKDAY,
   life: DEFAULT_LIFE,
+  festive: DEFAULT_FESTIVE,
   guard: DEFAULT_GUARD,
   guardSeen: [...GUARD_KINDS]
 }
@@ -117,6 +121,8 @@ export function loadSettings(): Settings {
     // Inválido ou ausente vira o padrão; com o almoço ou o videogame desligados, os horários continuam guardados.
     s.workday = parseWorkday(s.workday) ?? DEFAULT_WORKDAY
     s.life = parseLife(s.life) ?? DEFAULT_LIFE
+    // Quem veio da 0.9.0 não tem `festive`: a roupa vem ligada e nenhuma outra preferência muda.
+    s.festive = parseFestive(s.festive) ?? DEFAULT_FESTIVE
     // Os tipos que surgiram depois de a preferência ser salva vêm ligados; dali em diante, todos já foram vistos.
     const guard = parseGuard(raw.guard)
     s.guard = guard ? withNewKinds(guard, raw.guardSeen) : DEFAULT_GUARD

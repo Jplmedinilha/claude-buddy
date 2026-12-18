@@ -3,6 +3,8 @@
  * idioma escolhido na bandeja. Sem escolha, vale o do Windows: português se ele estiver em português, senão inglês.
  */
 
+import type { FestiveKind } from './festive'
+
 export const LANGS = ['pt', 'en'] as const
 export type Lang = (typeof LANGS)[number]
 
@@ -124,6 +126,23 @@ const pt = {
   secAccount: 'Claude Code',
   secUpdates: 'Versões',
   secLife: 'Rotina dos bonecos',
+  secFestive: 'Roupas festivas',
+  festive: 'Vestir os bonecos nas festas',
+  festiveHint: 'Na época de cada festa, no lugar do chapéu de sexta.',
+  festiveKinds: {
+    christmas: 'Natal',
+    newYear: 'Ano Novo',
+    carnival: 'Carnaval',
+    easter: 'Páscoa',
+    junina: 'Festa Junina',
+    halloween: 'Halloween'
+  } as Record<FestiveKind, string>,
+  festiveYearly: 'Todo ano, nestes dias.',
+  festiveMoving: 'Acompanha a Páscoa: muda todo ano.',
+  festiveStart: (festa: string): string => `Começo: ${festa}`,
+  festiveEnd: (festa: string): string => `Fim: ${festa}`,
+  festiveError: 'O fim precisa vir depois do começo, em até 60 dias.',
+  festiveReset: 'Restaurar datas',
   settingsNav: 'Seções das configurações',
   navWarn: 'precisa de atenção',
   navNew: 'versão nova',
@@ -417,6 +436,23 @@ const en: Strings = {
   secAccount: 'Claude Code',
   secUpdates: 'Versions',
   secLife: 'Buddy routine',
+  secFestive: 'Festive outfits',
+  festive: 'Dress the buddies up for holidays',
+  festiveHint: 'During each holiday, instead of the Friday hat.',
+  festiveKinds: {
+    christmas: 'Christmas',
+    newYear: 'New Year',
+    carnival: 'Carnival',
+    easter: 'Easter',
+    junina: 'Festa Junina',
+    halloween: 'Halloween'
+  },
+  festiveYearly: 'Every year, on these days.',
+  festiveMoving: 'Follows Easter: changes every year.',
+  festiveStart: (festa: string): string => `Start: ${festa}`,
+  festiveEnd: (festa: string): string => `End: ${festa}`,
+  festiveError: 'The end has to come after the start, within 60 days.',
+  festiveReset: 'Restore dates',
   settingsNav: 'Settings sections',
   navWarn: 'needs attention',
   navNew: 'new version',

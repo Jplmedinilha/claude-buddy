@@ -2,6 +2,7 @@
 // que ele recebe. Quem aplica (janela, bandeja, hooks) é o main.
 import { isLang, type Lang } from './i18n'
 import type { UpdateState } from './update'
+import { parseFestive, type FestivePrefs } from './festive'
 import { parseLife, type BuddyLife } from './life'
 import { parseWorkday, type Workday } from './workday'
 import type { DisplayChoice } from './taskbar'
@@ -55,6 +56,7 @@ export type SettingChange =
   /** O `id` do monitor (do Electron) em cuja barra de tarefas a faixa fica. */
   | { key: 'taskbarDisplay'; value: number }
   | { key: 'workday'; value: Workday }
+  | { key: 'festive'; value: FestivePrefs }
   | { key: 'life'; value: BuddyLife }
   /** O filtro de dados pessoais: ligado e os tipos de dado que ele procura. */
   | { key: 'guard'; value: GuardPrefs }
@@ -98,6 +100,10 @@ export function parseSetting(raw: unknown): SettingChange | null {
       // Conferido por inteiro: os campos dependem uns dos outros (saída depois da entrada, almoço dentro do expediente).
       const w = parseWorkday(value)
       return w ? { key, value: w } : null
+    }
+    case 'festive': {
+      const f = parseFestive(value)
+      return f ? { key, value: f } : null
     }
     case 'life': {
       const l = parseLife(value)
@@ -149,6 +155,7 @@ export interface SettingsView {
   guardBlocks: GuardBlocks
   workday: Workday
   life: BuddyLife
+  festive: FestivePrefs
   /** O widget está na faixa da barra de tarefas: lá não há fogos ("Ver o show" mostra só a comemoração). */
   taskbar: boolean
   /** Os monitores ligados, da esquerda para a direita. A escolha só aparece na tela com mais de um. */

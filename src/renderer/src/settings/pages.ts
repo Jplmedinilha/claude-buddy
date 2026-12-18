@@ -2,7 +2,7 @@ import { guardMissing } from '../../../shared/guard'
 import type { SettingsView } from '../../../shared/prefs'
 
 /** As páginas das configurações, na ordem do menu. */
-export const PAGES = ['general', 'widget', 'buddies', 'workday', 'account', 'security', 'updates'] as const
+export const PAGES = ['general', 'widget', 'buddies', 'festive', 'workday', 'account', 'security', 'updates'] as const
 export type PageId = (typeof PAGES)[number]
 
 /** `warn`: pede atenção (⚠). `new`: há versão para instalar ou baixar (um ponto). */

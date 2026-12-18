@@ -28,8 +28,8 @@ const view = (g: GuardPrefs, accounts: GuardAccount[], u = updates('idle')): Par
 })
 
 describe('PAGES', () => {
-  it('lista as sete páginas de hoje, sem repetir', () => {
-    expect(PAGES).toEqual(['general', 'widget', 'buddies', 'workday', 'account', 'security', 'updates'])
+  it('lista as oito páginas, sem repetir', () => {
+    expect(PAGES).toEqual(['general', 'widget', 'buddies', 'festive', 'workday', 'account', 'security', 'updates'])
   })
 })
 

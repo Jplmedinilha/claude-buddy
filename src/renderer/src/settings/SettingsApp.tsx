@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import {
+  DEFAULT_SPANS,
+  FESTIVE_KINDS,
+  festiveWindow,
+  spanFrom,
+  type FestiveKind,
+  type FestivePrefs
+} from '../../../shared/festive'
 import { matchesSearch } from '../../../shared/search'
 import type { BuddyLife } from '../../../shared/life'
 import {
@@ -280,6 +288,128 @@ function TimeInput({
       disabled={disabled}
       onChange={(e) => onChange(parseMinute(e.target.value))}
     />
+  )
+}
+
+/** Rascunho das datas de uma festa, como o campo de data entrega ('AAAA-MM-DD', ou '' enquanto incompleto). */
+type DateDraft = { start: string; end: string }
+
+const isMovingKind = (kind: FestiveKind): boolean => kind === 'carnival' || kind === 'easter'
+
+/**
+ * As roupas festivas. A preferência é um objeto só: toda mudança parte do `view.festive` mais recente, então uma linha
+ * nunca desfaz outra. Datas pela metade nunca são salvas: o que foi digitado fica no rascunho da festa (com o erro
+ * embaixo) e só some quando a pessoa sai da linha com datas válidas, quando os campos voltam a mostrar o ano certo.
+ */
+function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+  const [drafts, setDrafts] = useState<Partial<Record<FestiveKind, DateDraft>>>({})
+  const group = useRef<HTMLFieldSetElement>(null)
+  const prefs = view.festive
+  // O que valia por último, mesmo antes de o main responder: duas mudanças seguidas não desfazem uma à outra.
+  const latest = useRef(prefs)
+  useEffect(() => {
+    latest.current = prefs
+  }, [prefs])
+  const commit = (next: FestivePrefs): void => {
+    latest.current = next
+    set({ key: 'festive', value: next })
+  }
+  const today = new Date()
+  const bad = (kind: FestiveKind): boolean => {
+    const d = drafts[kind]
+    return d !== undefined && spanFrom(kind, d.start, d.end) === null
+  }
+  const anyBad = FESTIVE_KINDS.some(bad)
+  const edited = Object.keys(prefs.dates).length > 0 || anyBad
+
+  const edit = (kind: FestiveKind, field: 'start' | 'end', value: string): void => {
+    const next = { ...(drafts[kind] ?? festiveWindow(kind, prefs, today)), [field]: value }
+    setDrafts({ ...drafts, [kind]: next })
+    const span = spanFrom(kind, next.start, next.end)
+    // Só o ano mudou numa festa fixa: o que vale é o mesmo, não há o que gravar.
+    const now = latest.current
+    if (span && JSON.stringify(span) !== JSON.stringify(now.dates[kind] ?? DEFAULT_SPANS[kind])) {
+      commit({ ...now, dates: { ...now.dates, [kind]: span } })
+    }
+  }
+  const leave = (kind: FestiveKind) => (e: FocusEvent<HTMLElement>): void => {
+    if (e.currentTarget.contains(e.relatedTarget) || bad(kind)) return
+    setDrafts(({ [kind]: _gone, ...rest }) => rest)
+  }
+  const toggle = (kind: FestiveKind, on: boolean): void => {
+    const now = latest.current
+    commit({ ...now, off: on ? now.off.filter((k) => k !== kind) : [...now.off, kind] })
+  }
+  const reset = (): void => {
+    setDrafts({})
+    commit({ ...latest.current, dates: {} })
+    // O botão some: o foco vai para o primeiro campo de data, em vez de se perder.
+    group.current?.querySelector<HTMLElement>('input[type=date]')?.focus()
+  }
+
+  return (
+    <Section title={t.secFestive}>
+      <Toggle
+        label={t.festive}
+        hint={t.festiveHint}
+        checked={prefs.enabled}
+        onChange={(enabled) => commit({ ...latest.current, enabled })}
+      />
+      <fieldset className="group" ref={group} disabled={!prefs.enabled}>
+        {FESTIVE_KINDS.map((kind) => {
+          const name = t.festiveKinds[kind]
+          const shown = drafts[kind] ?? festiveWindow(kind, prefs, today)
+          const invalid = bad(kind)
+          return (
+            <Fragment key={kind}>
+              <Row label={name} hint={isMovingKind(kind) ? t.festiveMoving : t.festiveYearly}>
+                <div className="inline" onBlur={leave(kind)}>
+                  <input
+                    type="date"
+                    className="time"
+                    aria-label={t.festiveStart(name)}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={invalid ? `festive-error-${kind}` : undefined}
+                    value={shown.start}
+                    onChange={(e) => edit(kind, 'start', e.target.value)}
+                  />
+                  <span className="srow__hint">–</span>
+                  <input
+                    type="date"
+                    className="time"
+                    aria-label={t.festiveEnd(name)}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={invalid ? `festive-error-${kind}` : undefined}
+                    value={shown.end}
+                    onChange={(e) => edit(kind, 'end', e.target.value)}
+                  />
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="switch"
+                    aria-label={name}
+                    checked={!prefs.off.includes(kind)}
+                    onChange={(e) => toggle(kind, e.target.checked)}
+                  />
+                </div>
+              </Row>
+              {invalid ? (
+                <p className="field-error" id={`festive-error-${kind}`} role="alert">
+                  {t.festiveError}
+                </p>
+              ) : null}
+            </Fragment>
+          )
+        })}
+        {edited ? (
+          <div className="srow">
+            <button type="button" className="btn" onClick={reset}>
+              {t.festiveReset}
+            </button>
+          </div>
+        ) : null}
+      </fieldset>
+    </Section>
   )
 }
 
@@ -750,6 +880,7 @@ export function SettingsApp() {
     general: t.secGeneral,
     widget: t.secWidget,
     buddies: t.secBuddies,
+    festive: t.secFestive,
     workday: t.secWorkday,
     account: t.secAccount,
     security: t.secSecurity,
@@ -878,6 +1009,10 @@ export function SettingsApp() {
           <Section title={t.secLife}>
             <LifeRows view={view} t={t} />
           </Section>
+        </Page>
+
+        <Page id="festive" current={current}>
+          <FestiveSection view={view} t={t} />
         </Page>
 
         <Page id="workday" current={current}>
