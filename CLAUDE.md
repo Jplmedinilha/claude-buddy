@@ -239,8 +239,8 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.
   - O widget nunca renova, nunca loga e só envia o token para `api.anthropic.com`.
   - `fetchUsage` nunca lança exceção.
-  - A consulta usa o `fetch` do Node, que vai direto, sem o proxy do Windows. O `net.fetch` do Electron segue o proxy: onde ele bloqueia a API, devolve uma página HTML com status 200 e o card fica em "Sem conexão". Em troca, o `fetch` do Node não confia nos certificados do Windows e falha (`SELF_SIGNED_CERT_IN_CHAIN`) em rede que inspeciona o TLS na conexão direta. Nunca desligue a verificação do TLS.
-  - `createRoutedFetch` (proxy e depois direto) continua em `usage.ts`, mas o app não o usa: ele não reconhece a página HTML do bloqueio como falha de rede.
+  - A consulta usa a rede do Chromium, que confia nos certificados do Windows. **Não volte ao `fetch` do Node:** ele falha (`SELF_SIGNED_CERT_IN_CHAIN`) em rede que inspeciona o TLS (foi o "Sem conexão" da 0.7.1). Nunca desligue a verificação do TLS.
+  - `createRoutedFetch` começa pela saída direta (`session.fetch` numa partição com `setProxy({ mode: 'direct' })`) e, se ela não chegar à Anthropic, vai pelo proxy do Windows (`net.fetch`). Fica no caminho que funcionou. Um 200 com `text/html` é a página de bloqueio do proxy e conta como falha de rede (`página HTML`), para trocar de caminho.
   - O motivo da falha (`UsageSnapshot.failure`: código do Chromium ou `HTTP <status>`, proxy primeiro) aparece no card, para o suporte. Nunca o token nem o corpo.
 - **Servidor de eventos:**
   - Escuta só em `127.0.0.1:4747`, rota `POST /event`.

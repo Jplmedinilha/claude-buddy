@@ -98,7 +98,12 @@ describe('fetchUsage', () => {
   })
   it.each([
     ['500', respond(500, {}), { kind: 'error', detail: 'HTTP 500' }],
-    ['corpo que não é JSON', respond(200, '<html>'), { kind: 'error', detail: 'resposta inválida' }],
+    ['corpo que não é JSON', respond(200, '{oi'), { kind: 'error', detail: 'resposta inválida' }],
+    [
+      'página de bloqueio do proxy (HTML com 200)',
+      respond(200, '<html>bloqueado</html>', { 'Content-Type': 'text/html; charset=utf-8' }),
+      { kind: 'error', network: true, detail: 'página HTML' }
+    ],
     ['407 do proxy', respond(407, {}), { kind: 'error', network: true, detail: 'HTTP 407' }],
     [
       'falha de rede do Chromium',
@@ -119,36 +124,38 @@ describe('createRoutedFetch', () => {
   const ok = (): Promise<Response> => Promise.resolve(new Response(JSON.stringify(API), { status: 200 }))
   const fail = (code: string) => (): Promise<Response> => Promise.reject(new Error(`net::${code}`))
 
-  it('começa pelo proxy do sistema e não tenta o direto quando ele funciona', async () => {
-    const direct = vi.fn(ok)
-    const get = createRoutedFetch({ system: vi.fn(ok), direct }, () => {})
+  const blockPage = (): Promise<Response> =>
+    Promise.resolve(new Response('<html>bloqueado</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }))
+
+  it('começa pelo direto e não tenta o proxy quando ele funciona', async () => {
+    const system = vi.fn(ok)
+    const get = createRoutedFetch({ system, direct: vi.fn(ok) }, () => {})
     expect((await get('tok')).kind).toBe('ok')
-    expect(direct).not.toHaveBeenCalled()
+    expect(system).not.toHaveBeenCalled()
   })
 
-  it('proxy sem chegar à Anthropic: tenta direto e passa a usar o direto', async () => {
-    const system = vi.fn(fail('ERR_TUNNEL_CONNECTION_FAILED'))
-    const direct = vi.fn(ok)
+  it('direto sem chegar à Anthropic: tenta o proxy e passa a usar o proxy', async () => {
+    const system = vi.fn(ok)
+    const direct = vi.fn(fail('ERR_CONNECTION_TIMED_OUT'))
     const warn = vi.fn()
     const get = createRoutedFetch({ system, direct }, warn)
     expect((await get('tok')).kind).toBe('ok')
     expect((await get('tok')).kind).toBe('ok')
-    expect(system).toHaveBeenCalledTimes(1)
-    expect(direct).toHaveBeenCalledTimes(2)
+    expect(direct).toHaveBeenCalledTimes(1)
+    expect(system).toHaveBeenCalledTimes(2)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0][0])).not.toContain('tok')
   })
 
-  it('volta ao proxy quando o direto deixa de funcionar (VPN ligada, outra rede)', async () => {
+  it('volta ao direto quando o proxy devolve a página de bloqueio (outra rede)', async () => {
     let directUp = false
-    const system = vi.fn(() => (directUp ? fail('ERR_PROXY_CONNECTION_FAILED')() : ok()))
+    const system = vi.fn(() => (directUp ? blockPage() : ok()))
     const direct = vi.fn(() => (directUp ? ok() : fail('ERR_CONNECTION_TIMED_OUT')()))
     const get = createRoutedFetch({ system, direct }, () => {})
+    await get('tok') // direto falha, proxy funciona
     directUp = true
-    await get('tok') // proxy falha, direto funciona
-    directUp = false
     expect((await get('tok')).kind).toBe('ok')
-    expect(system).toHaveBeenCalledTimes(2)
+    expect(direct).toHaveBeenCalledTimes(2)
   })
 
   it('os dois falhando: o motivo traz os dois, proxy primeiro', async () => {
@@ -161,10 +168,10 @@ describe('createRoutedFetch', () => {
     ['429', 429, 'limited'],
     ['500', 500, 'error']
   ])('%s veio da Anthropic: não tenta o outro caminho', async (_s, status, kind) => {
-    const direct = vi.fn(ok)
-    const get = createRoutedFetch({ system: async () => new Response('{}', { status }), direct }, () => {})
+    const system = vi.fn(ok)
+    const get = createRoutedFetch({ system, direct: async () => new Response('{}', { status }) }, () => {})
     expect((await get('tok')).kind).toBe(kind)
-    expect(direct).not.toHaveBeenCalled()
+    expect(system).not.toHaveBeenCalled()
   })
 })
 

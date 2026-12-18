@@ -65,8 +65,9 @@ export type FetchResult =
   | { kind: 'error'; retryAfterMs?: number; network?: boolean; detail?: string }
 
 /**
- * O fetch usado na consulta: o do Node, que vai direto, sem o proxy do Windows. O `net.fetch` do Electron segue o proxy, e
- * onde ele bloqueia a API a resposta é uma página HTML com status 200, que o `createRoutedFetch` não vê como falha de rede.
+ * O fetch usado na consulta. O app passa a rede do Chromium (`session.fetch` direto e `net.fetch` pelo proxy, com os
+ * certificados do Windows); o `fetch` do Node, padrão nos testes, falha em rede corporativa que inspeciona o TLS
+ * (`SELF_SIGNED_CERT_IN_CHAIN`).
  */
 export type FetchImpl = (url: string, init: RequestInit) => Promise<Response>
 
@@ -96,6 +97,8 @@ export async function fetchUsage(token: string, fetchImpl: FetchImpl = fetch): P
     const wait = retryAfter > 0 ? { retryAfterMs: retryAfter * 1000 } : {}
     return res.status === 429 ? { kind: 'limited', ...wait } : { kind: 'error', ...wait, detail: `HTTP ${res.status}` }
   }
+  // A Anthropic responde JSON. HTML com 200 é a página de bloqueio do proxy: a API nem foi consultada, vale o outro caminho.
+  if (res.headers.get('content-type')?.includes('text/html')) return { kind: 'error', network: true, detail: 'página HTML' }
   try {
     return { kind: 'ok', usage: parseUsage(await res.json()) }
   } catch (err) {
@@ -108,15 +111,15 @@ export type Route = 'system' | 'direct'
 
 /**
  * Consulta pelo caminho que funcionou por último e, se ele falhar na rede, tenta o outro. Há redes em que só o proxy chega
- * à Anthropic e redes em que o proxy (ou o PAC) barra a API e só a saída direta passa. Os dois caminhos usam a rede do
- * Chromium, então os dois confiam nos certificados do Windows. O caminho é um só para a máquina inteira (a rede não muda
- * com a conta) e começa pelo proxy, que é o que a rede da empresa espera.
+ * à Anthropic e redes em que o proxy (ou o PAC) barra a API e só a saída direta passa (às vezes com uma página HTML de
+ * bloqueio e status 200). Os dois caminhos usam a rede do Chromium, então os dois confiam nos certificados do Windows. O
+ * caminho é um só para a máquina inteira (a rede não muda com a conta) e começa pelo direto: o proxy é o que mais barra a API.
  */
 export function createRoutedFetch(
   routes: Record<Route, FetchImpl>,
   warn: (msg: string) => void = console.warn
 ): (token: string) => Promise<FetchResult> {
-  let route: Route = 'system'
+  let route: Route = 'direct'
   return async (token) => {
     const first = await fetchUsage(token, routes[route])
     if (first.kind !== 'error' || !first.network) return first

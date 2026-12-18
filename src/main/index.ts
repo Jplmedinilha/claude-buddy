@@ -2,11 +2,14 @@ import {
   app,
   ipcMain,
   nativeTheme,
+  net,
   Notification,
   powerMonitor,
   screen,
+  session,
   shell,
   type BrowserWindow,
+  type Session,
   type Tray
 } from 'electron'
 import { autoUpdater } from 'electron-updater'
@@ -60,7 +63,7 @@ import {
 } from '../shared/prefs'
 import { usageAlerts, type AlertMemory } from '../shared/alerts'
 import { startEventServer } from './events'
-import { createUsagePoller, credentialsPath, freshMemory, readToken, type PollMemory } from './usage'
+import { createRoutedFetch, createUsagePoller, credentialsPath, freshMemory, readToken, type FetchImpl, type PollMemory } from './usage'
 import { findAccounts } from './accounts'
 import { chooseAccount, isFromAccount, normalizeDir, sameDir, type Account } from '../shared/accounts'
 import { sameCrew, SessionTracker, SHRED_MS } from '../shared/sessions'
@@ -227,6 +230,26 @@ if (!app.requestSingleInstanceLock()) {
      * conta mostra os números dela na hora e não consulta antes do combinado: consultar a cada troca levava ao 429.
      */
     const memories = new Map<string, PollMemory>()
+    /**
+     * Sessão do Chromium só para a saída direta, sem o proxy do sistema. Criada na primeira consulta; se o `setProxy`
+     * falhar, tenta de novo na próxima.
+     */
+    let direct: Promise<Session> | null = null
+    const directFetch: FetchImpl = async (url, init) => {
+      direct ??= (async () => {
+        const s = session.fromPartition('buddy-usage-direct')
+        await s.setProxy({ mode: 'direct' })
+        return s
+      })().catch((err: unknown) => {
+        direct = null
+        throw err
+      })
+      return (await direct).fetch(url, init)
+    }
+    // A rede do Chromium nos dois caminhos, não o fetch do Node: ela confia nos certificados do Windows. Numa rede
+    // corporativa que inspeciona o TLS, o fetch do Node falha (SELF_SIGNED_CERT_IN_CHAIN). Primeiro direto; se não chegar
+    // à Anthropic, pelo proxy do sistema (a página HTML de bloqueio do proxy conta como falha). Fica no caminho que funcionou.
+    const usageFetch = createRoutedFetch({ system: net.fetch, direct: directFetch })
     const memoryOf = (acc: Account): PollMemory => {
       const key = normalizeDir(acc.dir)
       let m = memories.get(key)
@@ -245,6 +268,7 @@ if (!app.requestSingleInstanceLock()) {
       onUsage({ status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null, account: labelOf(acc) })
       poller = createUsagePoller({
         readToken: () => (acc ? readToken(credentialsPath(acc.dir)) : null),
+        fetchUsage: usageFetch,
         onSnapshot: (u) => onUsage({ ...u, account: labelOf(acc) }),
         memory: acc ? memoryOf(acc) : undefined
       })
