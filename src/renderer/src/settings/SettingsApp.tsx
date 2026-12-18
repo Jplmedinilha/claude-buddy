@@ -1,11 +1,12 @@
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import {
-  DEFAULT_SPANS,
   FESTIVE_KINDS,
   festiveWindow,
+  pendingFestive,
   spanFrom,
   type FestiveKind,
-  type FestivePrefs
+  type FestivePrefs,
+  type FestiveSpan
 } from '../../../shared/festive'
 import { matchesSearch } from '../../../shared/search'
 import type { BuddyLife } from '../../../shared/life'
@@ -322,26 +323,54 @@ function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
   const anyBad = FESTIVE_KINDS.some(bad)
   const edited = Object.keys(prefs.dates).length > 0 || anyBad
 
+  // Digitar só muda o rascunho: o campo de data já entrega uma data inteira no primeiro dígito do dia ("1" de "15"), e
+  // gravar ali guardaria uma data que a pessoa nunca escolheu. Grava-se ao sair da linha, ou ao fechar a tela.
   const edit = (kind: FestiveKind, field: 'start' | 'end', value: string): void => {
-    const next = { ...(drafts[kind] ?? festiveWindow(kind, prefs, today)), [field]: value }
-    setDrafts({ ...drafts, [kind]: next })
-    const span = spanFrom(kind, next.start, next.end)
-    // Só o ano mudou numa festa fixa: o que vale é o mesmo, não há o que gravar.
-    const now = latest.current
-    if (span && JSON.stringify(span) !== JSON.stringify(now.dates[kind] ?? DEFAULT_SPANS[kind])) {
-      commit({ ...now, dates: { ...now.dates, [kind]: span } })
+    setDrafts({ ...drafts, [kind]: { ...(drafts[kind] ?? festiveWindow(kind, prefs, today)), [field]: value } })
+  }
+  const draftsNow = useRef(drafts)
+  draftsNow.current = drafts
+  // Gravadas e ainda sem resposta do main: o rascunho segue nos campos até a preferência chegar, sem piscar a data antiga.
+  const awaiting = useRef(new Map<FestiveKind, FestiveSpan | undefined>())
+  useEffect(() => {
+    const done = [...awaiting.current].filter(([k, span]) => JSON.stringify(prefs.dates[k]) === JSON.stringify(span))
+    if (done.length === 0) return
+    for (const [k] of done) awaiting.current.delete(k)
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !done.some(([x]) => x === k))))
+  }, [prefs])
+  /** Grava os rascunhos válidos de `kinds`, cada um sobre o que já foi pedido. Devolve os que não deram em nada. */
+  const flush = (kinds: readonly FestiveKind[]): FestiveKind[] => {
+    let now = latest.current
+    const idle: FestiveKind[] = []
+    for (const k of kinds) {
+      const next = pendingFestive(k, draftsNow.current[k], now)
+      if (next) {
+        awaiting.current.set(k, next.dates[k])
+        now = next
+      } else if (draftsNow.current[k] && !bad(k)) idle.push(k)
     }
+    if (now !== latest.current) commit(now)
+    return idle
   }
   const leave = (kind: FestiveKind) => (e: FocusEvent<HTMLElement>): void => {
     if (e.currentTarget.contains(e.relatedTarget) || bad(kind)) return
-    setDrafts(({ [kind]: _gone, ...rest }) => rest)
+    const idle = flush([kind])
+    // Nada a gravar (só o ano mudou): os campos voltam já ao ano certo. Se gravou, esperam a resposta.
+    if (idle.length > 0) setDrafts(({ [kind]: _gone, ...rest }) => rest)
   }
+  // A tela fechou com o foco no campo: o rascunho válido ainda é gravado.
+  useEffect(() => {
+    const close = (): void => void flush(FESTIVE_KINDS)
+    window.addEventListener('pagehide', close)
+    return () => window.removeEventListener('pagehide', close)
+  })
   const toggle = (kind: FestiveKind, on: boolean): void => {
     const now = latest.current
     commit({ ...now, off: on ? now.off.filter((k) => k !== kind) : [...now.off, kind] })
   }
   const reset = (): void => {
     setDrafts({})
+    awaiting.current.clear()
     commit({ ...latest.current, dates: {} })
     // O botão some: o foco vai para o primeiro campo de data, em vez de se perder.
     group.current?.querySelector<HTMLElement>('input[type=date]')?.focus()
@@ -402,7 +431,7 @@ function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
           )
         })}
         {edited ? (
-          <div className="srow">
+          <div className="actions">
             <button type="button" className="btn" onClick={reset}>
               {t.festiveReset}
             </button>

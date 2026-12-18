@@ -176,6 +176,25 @@ export function festiveWindow(kind: FestiveKind, prefs: FestivePrefs, today: Dat
 }
 
 /**
+ * A preferência que sai de um rascunho de datas ('AAAA-MM-DD'), ou `null` se não há o que gravar: sem rascunho,
+ * rascunho incompleto ou inválido, ou datas que já valem (inclusive só o ano diferente numa festa fixa). Datas
+ * iguais às padrão tiram a festa de `dates`, porque a preferência guarda só o que a pessoa mudou. Não mexe em `prefs`.
+ */
+export function pendingFestive(
+  kind: FestiveKind,
+  draft: { start: string; end: string } | undefined,
+  prefs: FestivePrefs
+): FestivePrefs | null {
+  const span = draft ? spanFrom(kind, draft.start, draft.end) : null
+  if (!span) return null
+  const { [kind]: current, ...others } = prefs.dates
+  const same = (a: FestiveSpan | undefined, b: FestiveSpan): boolean => JSON.stringify(a) === JSON.stringify(b)
+  if (same(DEFAULT_SPANS[kind], span)) return current === undefined ? null : { ...prefs, dates: others }
+  if (same(current, span)) return null
+  return { ...prefs, dates: { ...others, [kind]: span } }
+}
+
+/**
  * Converte o que a tela digitou ('AAAA-MM-DD') na festa a guardar, ou `null` se não vale (campo vazio, fim antes do
  * começo, mais de 60 dias). Nas móveis, os dias contam a partir da Páscoa do ano do começo.
  */

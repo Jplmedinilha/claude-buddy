@@ -4,6 +4,7 @@ import {
   festiveOn,
   festiveWindow,
   parseFestive,
+  pendingFestive,
   spanFrom,
   type FestiveKind,
   type FestivePrefs
@@ -120,4 +121,50 @@ describe('parseFestive', () => {
     'recusa %j',
     (raw) => expect(parseFestive(raw)).toBeNull()
   )
+})
+
+describe('pendingFestive: o rascunho vira a próxima preferência, ou null se não há o que gravar', () => {
+  const base: FestivePrefs = { enabled: true, off: ['easter'], dates: { halloween: { start: '10-20', end: '10-31' } } }
+
+  it('sem rascunho: nada', () => {
+    expect(pendingFestive('christmas', undefined, base)).toBeNull()
+  })
+  it('rascunho inválido ou incompleto: nada', () => {
+    expect(pendingFestive('christmas', { start: '2027-01-05', end: '2026-12-25' }, base)).toBeNull()
+    expect(pendingFestive('christmas', { start: '', end: '2026-12-25' }, base)).toBeNull()
+    expect(pendingFestive('christmas', { start: '2026-12-01', end: '2026-12-25' }, { ...base, dates: {} })).toBeNull()
+  })
+  it('rascunho igual ao que já vale: nada', () => {
+    expect(pendingFestive('halloween', { start: '2027-10-20', end: '2027-10-31' }, base)).toBeNull()
+  })
+  it('só o ano mudou numa festa fixa: nada', () => {
+    expect(pendingFestive('halloween', { start: '0202-10-20', end: '2031-10-31' }, base)).toBeNull()
+  })
+  it('data nova: grava a festa e preserva o resto', () => {
+    expect(pendingFestive('christmas', { start: '2027-01-05', end: '2027-01-10' }, base)).toEqual({
+      enabled: true,
+      off: ['easter'],
+      dates: { halloween: { start: '10-20', end: '10-31' }, christmas: { start: '01-05', end: '01-10' } }
+    })
+  })
+  it('volta à mão para as datas padrão: tira a festa de dates', () => {
+    expect(pendingFestive('halloween', { start: '2027-10-24', end: '2027-10-31' }, base)).toEqual({
+      enabled: true,
+      off: ['easter'],
+      dates: {}
+    })
+  })
+  it('festa móvel: guarda os dias a partir da Páscoa; as datas padrão de 2027 também voltam ao padrão', () => {
+    expect(pendingFestive('carnival', { start: '2027-02-03', end: '2027-02-09' }, base)?.dates.carnival).toEqual({
+      start: -53,
+      end: -47
+    })
+    const moved = { ...base, dates: { ...base.dates, carnival: { start: -53, end: -47 } } }
+    expect(pendingFestive('carnival', { start: '2027-02-05', end: '2027-02-09' }, moved)?.dates).toEqual(base.dates)
+  })
+  it('não mexe na preferência recebida', () => {
+    const before = JSON.stringify(base)
+    pendingFestive('christmas', { start: '2027-01-05', end: '2027-01-10' }, base)
+    expect(JSON.stringify(base)).toBe(before)
+  })
 })
