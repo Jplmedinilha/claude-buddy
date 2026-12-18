@@ -122,33 +122,59 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 ### Filtro de dados pessoais
 
-- Spec: `docs/superpowers/specs/2026-12-17-filtro-dados-pessoais-design.md`.
-- **Tudo no hook:** `hooks/buddy-guard.js` detecta sozinho (CPF, CNPJ, cartão, e-mail, telefone e segredos), sem rede e
-  sem o app aberto. Achou: stderr com o tipo (nunca o valor), `POST /event` com `PromptBlocked` e código 2. O widget só
-  anima. `find(text, kinds)` devolve os trechos (`{ kind, start, end }`); `detect` só os tipos.
-- **Detector novo:** um par `[regra, conferência]` em `DETECTORS`, o tipo em `KINDS`, `GUARD_KINDS`, `NAMES` e nos textos
-  (`guardKinds`, `guardKindHints`). Regra com prefixo começa só no início de uma palavra (lookbehind) e tem tamanho
-  limitado; acrescente o caso ruim dela ao teste de desempenho. Segredos de teste vão montados aos pedaços (`join`), senão
-  o scanner do GitHub barra o push.
+- Specs: `docs/superpowers/specs/2026-12-17-filtro-dados-pessoais-design.md` e
+  `docs/superpowers/specs/2026-12-18-filtro-dados-sensiveis-design.md` (0.8.0: sensíveis, mascarar, "eu revisei").
+- **Tudo no hook:** `hooks/buddy-guard.js` detecta sozinho, sem rede e sem o app aberto. Achou: stderr com o tipo (nunca o
+  valor), a versão mascarada e o código de revisão, `POST /event` com `PromptBlocked` e código 2. O widget só anima.
+  `find(text, kinds, { mode, now })` devolve os trechos (`{ kind, start, end }`); `detect` só os tipos.
+- **Três grupos de tipos** (`GUARD_GROUPS`): pessoais com formato e segredos (regra + conferência, como o CPF), sensíveis
+  da LGPD e crianças (léxico + contexto). Tudo passa por uma `Scan` por texto, que calcula sob demanda e uma vez só o
+  texto normalizado (`normalize`: sem acento, minúsculo, **mesmo tamanho**), as palavras (`tokens`, separa `camelCase` e
+  `snake_case`), os pares chave-valor e as âncoras de pessoa.
+- **Detector com formato novo:** uma função em `FORMATTED` (use `scan(re, texto, conferência, grupo)`), o tipo em `KINDS`,
+  `GUARD_KINDS`, `GUARD_GROUPS`, `NAMES` e nos textos (`guardKinds`, `guardKindHints`). Regra com prefixo começa só no
+  início de uma palavra (lookbehind) e tem tamanho limitado; acrescente o caso ruim dela ao teste de desempenho (que mede
+  tempo de CPU). Segredos de teste vão montados aos pedaços (`join`), senão o scanner do GitHub barra o push.
+- **Léxico (`LEXICON`):** por tipo, `strong` (basta), `weak` (precisa de uma palavra de `context` da categoria a até 12
+  palavras), `^SIGLA` (só em maiúsculas) e `predicates` (se "é", "tem", "sou" contam como pessoa). Tudo normalizado. No
+  modo `context` (padrão), o termo precisa de uma âncora a até 12 palavras: identificador achado (CPF, RG, e-mail,
+  telefone, nome, nascimento, mesmo com o tipo desligado), substantivo de pessoa (`PERSON_NOUNS`) ou predicação até 3
+  palavras antes. No `strict`, o forte basta. **Termo novo:** rode o corpus (`hooks/fixtures/guard-corpus/`, sintético):
+  ≥ 95% dos positivos e nenhum negativo no modo `context`; e o teste que passa o próprio `src/` pelo filtro.
+- **Chave e valor (`KEY_KINDS`):** campo sensível com valor (`"religiao": "x"`, `Religião: católica`, coluna de CSV com
+  linha de dados) conta sozinho, nos dois modos. Esquema (`religiao: string`, `VARCHAR`), referência (`p.religiao`) e
+  rótulo (`religion: 'Religião'`, `isLabel`) não contam. Tabela precisa de duas colunas com nome no cabeçalho.
+- **Mascarar:** `redactAll` troca cada trecho por `[KIND-n]` (o mesmo valor sem formatação, o mesmo número; sobreposto
+  vira o maior) e repassa até não sobrar nada. O filtro apaga os marcadores antes de procurar (`MARKER_RE`): nem termo, nem
+  âncora. A versão vai para a área de transferência por PowerShell (`copyRedacted`, `-EncodedCommand`, texto em Base64
+  pela entrada), com os formatos que a tiram do histórico e da nuvem. Desiste em `COPY_TIMEOUT_MS` (5 s: o PowerShell
+  leva ~3 s com antivírus); `SAFETY_MS` (6 s) fica longe dos 10 s do Claude Code, que deixariam o prompt passar.
+- **"Eu revisei":** `reviewCode` = 4 caracteres do HMAC-SHA256 (com o `salt`) dos trechos (tipo e valor sem formatação,
+  únicos, em ordem). `#revisado-XXXX`/`#reviewed-XXXX` no começo libera só aqueles dados: sai com 0 e anota
+  `{ at, kinds, action: 'reviewed' }`, sem animar. Nunca libera `secret` (`UNREVIEWABLE`). Sem `salt` ou com `review`
+  desligado, não há código. O `salt` (16 bytes) fica em `buddy-guard.json`: `guardSalt` reaproveita o gravado.
 - **Arquivos sensíveis (`files`):** com ele ligado, `mergeGuard(…, files)` registra também um `PreToolUse` com o matcher
   `GUARD_TOOLS` (`Read|Grep`). O hook confere só o caminho (`file_path`, `path`, `glob`) contra `isSecretFile`; nunca abre o
   arquivo. Barrar sai com 2 e o stderr vai para o Claude (só o nome do arquivo). Desligado, o `PreToolUse` nem é
   registrado: cada leitura esperaria o `node` abrir à toa. Mudar `files` regrava o `settings.json` das contas.
 - **Tipos novos para quem já salvou:** `Settings.guardSeen` guarda os tipos que a tela já mostrava; ao carregar,
-  `withNewKinds` liga os que surgiram depois (arquivo sem `guardSeen` = os da 0.6.x, `LEGACY_GUARD_KINDS`).
+  `withNewKinds` põe os que surgiram depois como no padrão (`DEFAULT_GUARD.kinds`: ligados, menos `name`). Arquivo sem
+  `guardSeen` = os da 0.6.x, `LEGACY_GUARD_KINDS`.
 - **Na dúvida, bloqueia:** entrada estranha ou erro saem com 2. Só o timeout do Claude Code (10 s) deixa o prompt passar.
-- **Padrão:** ligado, com todos os tipos (`DEFAULT_GUARD`, `DEFAULT_KINDS` no hook). Na abertura, `ensureGuardIn` só
-  instala se o `node` estiver no PATH. A tela recebe a situação conta por conta (`guardAccounts`) e avisa em destaque a
-  conta sem o filtro e o filtro sem tipo nenhum.
-- **Testar um texto:** `buddy:guard-test` (`invoke`, até `GUARD_TEST_MAX`) roda o `detect` do próprio hook no main
-  (`detectWithHook`: o `?raw` num contexto `vm` isolado, com `require` falso; o `main()` do hook não roda). Assim a tela
-  nunca diverge do hook. O texto não é guardado nem logado.
+- **Padrão:** ligado, com todos os tipos menos `name`, modo `context`, `redact` e `review` ligados (`DEFAULT_GUARD`,
+  `DEFAULT_KINDS` no hook). Na abertura, `ensureGuardIn` só instala se o `node` estiver no PATH. A tela recebe a situação
+  conta por conta (`guardAccounts`) e avisa em destaque a conta sem o filtro e o filtro sem tipo nenhum.
+- **Testar um texto:** `buddy:guard-test` (`invoke`, até `GUARD_TEST_MAX`) roda o `detect` e o `decide` do próprio hook no
+  main (`detectWithHook`: o `?raw` num contexto `vm` isolado, com `require` falso que só entrega o `crypto`; o `main()` do
+  hook não roda) e devolve um `GuardTestResult` (tipos achados, versão mascarada e código). Assim a tela nunca diverge do
+  hook. O texto não é guardado nem logado.
 - **Contador:** a cada bloqueio, o hook anota `{ at, kinds }` em `buddy-guard-log.jsonl`, ao lado dele (nunca o texto).
-  O main lê com `readGuardBlocks` (`readBlocks` em `shared/guard.ts`): conta os últimos 7 dias e apaga o que passou de 30.
-  `PromptBlocked` da conta ativa faz o main mandar a tela de novo (`pushSettings`).
+  O main lê com `readGuardBlocks` (`readBlocks` em `shared/guard.ts`): conta os últimos 7 dias (as liberações à parte, em
+  `reviewed`) e apaga o que passou de 30. `PromptBlocked` da conta ativa faz o main mandar a tela de novo (`pushSettings`).
 - **Tentar de novo:** a ação `retryGuard` instala de novo nas contas que faltam, com a mesma caixa de erro de ligar.
-- **Os tipos ligados, o idioma e `files`** ficam em `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido
-  a cada prompt. Mudar um tipo não regrava o `settings.json` das contas.
+- **Os tipos ligados, o idioma, `files`, `mode`, `copy` (o `redact` da tela), `review` e `salt`** ficam em
+  `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido a cada prompt. Mudar um deles não regrava o
+  `settings.json` das contas.
 - **Registro à parte da integração:** `mergeGuard`/`removeGuard`/`guardCommands` em `scripts/hooks.mjs` reconhecem
   `buddy-guard.js`; os do `buddy-hook.js` não mexem nele. **Nunca** ponha `async` no filtro: o Claude Code precisa esperar.
 - A lista de tipos existe no hook (`KINDS`) e em `shared/guard.ts` (`GUARD_KINDS`). `integration.test.ts` confere que são
@@ -232,9 +258,12 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - **Filtro (`hooks/buddy-guard.js`):**
   - CommonJS e sem dependências, como o outro hook. Nunca escreve em stdout.
   - O prompt nunca é gravado, logado nem enviado; ao widget vão só o evento, a sessão e a pasta da conta.
+  - A única cópia é a versão mascarada, na área de transferência, fora do histórico e da nuvem.
+  - A mensagem diz a categoria, nunca o valor nem o termo achado.
+  - Léxico e prenomes embutidos: o hook continua um arquivo só.
   - No `PreToolUse`, lê só o caminho do `tool_input`, nunca o conteúdo do arquivo.
-  - O registro (`buddy-guard-log.jsonl`) leva só a hora e os tipos.
-  - Regras sem backtracking catastrófico: há teste de 1 MB em menos de 1 s.
+  - O registro (`buddy-guard-log.jsonl`) leva só a hora, os tipos e a ação.
+  - Regras sem backtracking catastrófico: há teste de 1 MB em menos de 1 s de CPU, com todos os tipos e nos dois modos.
 - **Token:**
   - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.
   - O widget nunca renova, nunca loga e só envia o token para `api.anthropic.com`.

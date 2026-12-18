@@ -1,0 +1,48 @@
+# Corpus sintético de avaliação do filtro: prompts típicos de desenvolvimento, uma linha cada (\n vira quebra de linha).
+# Meta: nenhum barrado no modo "com contexto", com todos os tipos do padrão ligados.
+Refatore o SessionTracker e rode npm test. Porta 4747, timeout 500 ms.
+Crie um endpoint healthCheck que devolve 200.
+.btn { color: black; background: white; border: 1px solid #000; }
+.banner { background-color: preto; } /* cor preta do tema escuro */
+const lang = 'pt'; i18n.setLocale('pt')
+CREATE TABLE pessoa (id INT, nome VARCHAR(100), religiao VARCHAR(30), raca VARCHAR(20), cid VARCHAR(10));
+interface Pessoa { religiao: string; raca: string | null; diagnostico?: string }
+religiao: string
+nome,cpf,religiao,raca
+A LGPD considera sensíveis a origem racial, a convicção religiosa, a opinião política, a filiação sindical e os dados genéticos, biométricos, de saúde e da vida sexual.
+Explique o art. 14 da LGPD sobre dados de crianças e adolescentes.
+O sistema deve oferecer reconhecimento facial e leitura de impressão digital no login.
+O DNA da empresa é inovação e qualidade.
+Atualize para a versão 1.2.3.4 e depois para v2.0.1.7.
+O servidor em 10.0.0.1 e o banco em 192.168.1.20 não respondem; o DNS é 127.0.0.53.
+Use o IP de exemplo 203.0.113.5 na documentação.
+Precisamos de um cookie de sessão com SameSite=Lax.
+O salário mínimo de 2026 é R$ 1.518, use isso no cálculo.
+A rua principal do mapa fica no centro.
+Mapeie a coluna Rua para o campo logradouro.
+O nó filho herda as props do componente pai.
+Adicione um campo partido no formulário de candidatos, sem valor padrão.
+O usuário pode marcar a opção PcD no cadastro.
+Gere testes para o parser de datas: 03/04/1990, 1990-04-03 e 12 de maio de 1978.
+O deploy de 18/12/2026 falhou às 14:32:05.
+Crie o enum Raca { BRANCA, PRETA, PARDA, AMARELA, INDIGENA } conforme o IBGE.
+O README cita a sigla PT para português e EN para inglês.
+O job roda há 5 anos sem falhas e processa 12 anos de histórico.
+Implemente o diagnóstico do erro: o cache não invalida.
+A coordenada da tela é 1.5, 2.5 e a escala 0.75, 1.25.
+Some as colunas valor_pago e data_pagamento no relatório, sem exemplos.
+Verifique o fingerprint da chave SSH do servidor.
+O componente Avatar mostra a foto do usuário.
+Escreva um teste com 'a@b' e o import de "@scope/pkg".
+SELECT * FROM pacientes WHERE cid = ? AND religiao = :religiao
+O campo data_nascimento é obrigatório no cadastro.
+Rua A e Avenida B são nomes fictícios do mapa de teste.
+Traduza "Ana Clara" para a variável userName no exemplo.
+Use a cor branca no texto e preta na borda do botão.
+São Paulo e Rio de Janeiro são as cidades com mais acessos.
+Rode o rg (ripgrep) procurando TODO no projeto.
+Deixe o menu à direita e o logo à esquerda.
+O painel mostra a idade média dos usuários em anos.
+Ative o modo escuro: background preto e texto branco.
+O teste falhou: expected 'catolica' to equal 'evangelica' (enum de exemplo).
+Para crianças, o app usa fonte maior.

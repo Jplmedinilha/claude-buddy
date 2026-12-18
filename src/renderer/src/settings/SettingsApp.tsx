@@ -1,7 +1,16 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { matchesSearch } from '../../../shared/search'
 import type { BuddyLife } from '../../../shared/life'
-import { GUARD_KINDS, GUARD_TEST_MAX, guardMissing, type GuardKind } from '../../../shared/guard'
+import {
+  GUARD_GROUPS,
+  GUARD_KINDS,
+  GUARD_TEST_MAX,
+  guardMissing,
+  type GuardGroup,
+  type GuardKind,
+  type GuardMode,
+  type GuardTestResult
+} from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
 import { blocksHint, guardTestResult, wouldBlock } from './guardText'
 import {
@@ -358,14 +367,19 @@ function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
           ))
         : null}
       {guard.enabled
-        ? GUARD_KINDS.map((k) => (
-            <Toggle
-              key={k}
-              label={t.guardKinds[k]}
-              hint={t.guardKindHints[k]}
-              checked={guard.kinds.includes(k)}
-              onChange={(on) => set({ key: 'guard', value: { ...guard, kinds: kind(k, on) } })}
-            />
+        ? GROUP_ORDER.map((group) => (
+            <div key={group} className="group">
+              <h3 className="subhead">{groupTitle(group, t)}</h3>
+              {GUARD_GROUPS[group].map((k) => (
+                <Toggle
+                  key={k}
+                  label={t.guardKinds[k]}
+                  hint={t.guardKindHints[k]}
+                  checked={guard.kinds.includes(k)}
+                  onChange={(on) => set({ key: 'guard', value: { ...guard, kinds: kind(k, on) } })}
+                />
+              ))}
+            </div>
           ))
         : null}
       {guard.enabled && guard.kinds.length === 0 ? (
@@ -374,12 +388,37 @@ function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
         </p>
       ) : null}
       {guard.enabled ? (
-        <Toggle
-          label={t.guardFiles}
-          hint={t.guardFilesHint}
-          checked={guard.files}
-          onChange={(files) => set({ key: 'guard', value: { ...guard, files } })}
-        />
+        <>
+          <Row label={t.guardMode} hint={t.guardModeHint}>
+            <Segmented<GuardMode>
+              label={t.guardMode}
+              value={guard.mode}
+              options={[
+                { value: 'context', label: t.guardModeContext },
+                { value: 'strict', label: t.guardModeStrict }
+              ]}
+              onChange={(mode) => set({ key: 'guard', value: { ...guard, mode } })}
+            />
+          </Row>
+          <Toggle
+            label={t.guardRedact}
+            hint={t.guardRedactHint}
+            checked={guard.redact}
+            onChange={(redact) => set({ key: 'guard', value: { ...guard, redact } })}
+          />
+          <Toggle
+            label={t.guardReview}
+            hint={t.guardReviewHint}
+            checked={guard.review}
+            onChange={(review) => set({ key: 'guard', value: { ...guard, review } })}
+          />
+          <Toggle
+            label={t.guardFiles}
+            hint={t.guardFilesHint}
+            checked={guard.files}
+            onChange={(files) => set({ key: 'guard', value: { ...guard, files } })}
+          />
+        </>
       ) : null}
       <GuardTest view={view} t={t} />
       <Row label={t.guardBlocks} hint={blocksHint(view.guardBlocks, t)}>
@@ -389,33 +428,41 @@ function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
   )
 }
 
+const GROUP_ORDER: readonly GuardGroup[] = ['personal', 'sensitive', 'minors']
+
+const groupTitle = (group: GuardGroup, t: Strings): string =>
+  ({ personal: t.guardGroupPersonal, sensitive: t.guardGroupSensitive, minors: t.guardGroupMinors })[group]
+
 /**
- * "Testar um texto": o main roda a detecção do próprio hook e devolve os tipos achados. O texto fica só neste
- * componente (não vai para as preferências nem para log nenhum) e some ao fechar a tela.
+ * "Testar um texto": o main roda a detecção do próprio hook e devolve os tipos achados e, se fosse barrado, a versão
+ * mascarada e o código "eu revisei". O texto fica só neste componente (não vai para as preferências nem para log nenhum)
+ * e some ao fechar a tela.
  */
 function GuardTest({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
   const id = useId()
   const [text, setText] = useState('')
-  const [found, setFound] = useState<GuardKind[] | null | 'error'>(null)
+  const [result, setResult] = useState<GuardTestResult | null | 'error'>(null)
   useEffect(() => {
     if (text.trim() === '') {
-      setFound(null)
+      setResult(null)
       return
     }
     let current = true
     // Espera a pessoa parar de digitar: um pedido por pausa, não por tecla.
     const timer = setTimeout(() => {
       void window.buddy.guardTest(text).then(
-        (r) => current && setFound(r ?? 'error'),
-        () => current && setFound('error')
+        (r) => current && setResult(r ?? 'error'),
+        () => current && setResult('error')
       )
     }, 250)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [text])
-  const blocked = Array.isArray(found) && wouldBlock(found, view.guard)
+    // O modo e os tipos mudam o resultado: testa de novo com a preferência nova.
+  }, [text, view.guard])
+  const found = result !== null && result !== 'error' ? result.found : null
+  const blocked = found !== null && wouldBlock(found, view.guard)
   return (
     <Row label={t.guardTest} hint={t.guardTestHint} htmlFor={id} stack>
       <textarea
@@ -428,11 +475,18 @@ function GuardTest({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      {found === null ? null : (
+      {result === null ? null : (
         <span className={blocked ? 'test-result test-result--blocked' : 'test-result'} role="status">
-          {found === 'error' ? t.guardTestError : guardTestResult(found, view.guard, t)}
+          {found === null ? t.guardTestError : guardTestResult(found, view.guard, t)}
         </span>
       )}
+      {blocked && result !== 'error' && result?.redacted ? (
+        <>
+          <span className="test-result">{t.guardTestRedacted}</span>
+          <pre className="test-redacted">{result.redacted}</pre>
+          {result.code ? <span className="test-result">{t.guardTestCode(result.code)}</span> : null}
+        </>
+      ) : null}
     </Row>
   )
 }

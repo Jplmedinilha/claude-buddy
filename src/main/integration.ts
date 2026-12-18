@@ -1,6 +1,7 @@
 // Liga o app aos hooks do Claude Code sem precisar do repositório (app instalado ou portátil).
 // O hook é copiado para a pasta de dados do app: o portátil roda de uma pasta temporária que muda.
 import { spawnSync } from 'node:child_process'
+import * as crypto from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -20,7 +21,15 @@ import {
   upgradeHooks
 } from '../../scripts/hooks.mjs'
 import { sameDir, type Account } from '../shared/accounts'
-import { GUARD_KINDS, readBlocks, type GuardAccount, type GuardBlocks, type GuardKind } from '../shared/guard'
+import {
+  GUARD_KINDS,
+  readBlocks,
+  type GuardAccount,
+  type GuardBlocks,
+  type GuardKind,
+  type GuardMode,
+  type GuardTestResult
+} from '../shared/guard'
 import type { Lang } from '../shared/i18n'
 
 type Result = { changed: boolean; backup: string | null }
@@ -154,14 +163,46 @@ export function installGuardEverywhere(accounts: readonly Account[], guardFile: 
 export const uninstallGuardEverywhere = (accounts: readonly Account[]): EverywhereResult =>
   everywhere(accounts, (acc) => updateSettingsFile(settingsPath(acc.dir), removeGuard))
 
+/** O que o hook lê em `buddy-guard.json`, a cada prompt. */
+export interface GuardConfig {
+  kinds: readonly GuardKind[]
+  lang: Lang
+  /** Barra a leitura de arquivos sensíveis. */
+  files: boolean
+  mode: GuardMode
+  /** Copia a versão mascarada para a área de transferência. */
+  copy: boolean
+  /** Oferece o código "eu revisei". */
+  review: boolean
+  /** 16 bytes em hexadecimal: o sal do código de revisão. */
+  salt: string
+}
+
+const SALT_RE = /^[0-9a-f]{32}$/
+
 /**
- * Grava o que o filtro procura e em que idioma ele avisa (`buddy-guard.json`, ao lado da cópia). Lido a cada prompt:
- * mudar os tipos vale na hora, sem regravar o settings.json das contas. Troca atômica: o hook nunca lê meio arquivo.
+ * O sal do código de revisão: o que já está em `buddy-guard.json` ou, sem ele, 16 bytes aleatórios novos. Gerado uma vez e
+ * mantido (vai junto em cada `writeGuardConfig`): trocar o sal invalidaria os códigos que a pessoa acabou de ver.
  */
-export function writeGuardConfig(configFile: string, kinds: readonly GuardKind[], lang: Lang, files = true): void {
+export function guardSalt(configFile: string): string {
+  try {
+    const salt = (JSON.parse(readFileSync(configFile, 'utf8')) as { salt?: unknown }).salt
+    if (typeof salt === 'string' && SALT_RE.test(salt)) return salt
+  } catch {
+    // sem arquivo ou inválido: sal novo
+  }
+  return crypto.randomBytes(16).toString('hex')
+}
+
+/**
+ * Grava o que o filtro procura, em que idioma ele avisa e como são as duas saídas do bloqueio (`buddy-guard.json`, ao lado
+ * da cópia). Lido a cada prompt: mudar os tipos ou o modo vale na hora, sem regravar o settings.json das contas. Troca
+ * atômica: o hook nunca lê meio arquivo.
+ */
+export function writeGuardConfig(configFile: string, config: GuardConfig): void {
   try {
     mkdirSync(dirname(configFile), { recursive: true })
-    writeFileSync(`${configFile}.tmp`, JSON.stringify({ kinds, lang, files }))
+    writeFileSync(`${configFile}.tmp`, JSON.stringify(config))
     renameRetrying(`${configFile}.tmp`, configFile)
   } catch (err) {
     console.warn('[filtro] falha ao gravar a configuração:', err)
@@ -177,7 +218,7 @@ export function readGuardBlocks(logFile: string, now = Date.now()): GuardBlocks 
   try {
     raw = readFileSync(logFile, 'utf8')
   } catch {
-    return { total: 0, kinds: {} }
+    return { total: 0, kinds: {}, reviewed: 0 }
   }
   const r = readBlocks(raw, now)
   if (r.pruned) {
@@ -191,23 +232,40 @@ export function readGuardBlocks(logFile: string, now = Date.now()): GuardBlocks 
   return r.week
 }
 
-type HookDetect = (text: string, kinds: readonly string[]) => string[]
-let hookDetect: HookDetect | null = null
+type HookConfig = { kinds: readonly string[]; mode: GuardMode; review: boolean; salt: string | null; files: boolean }
+interface HookApi {
+  detect(text: string, kinds: readonly string[], options: { mode: GuardMode }): string[]
+  decide(event: { prompt: string }, config: HookConfig): { kinds: string[]; redacted?: string; code?: string | null } | null
+}
+let hookApi: HookApi | null = null
 
 /**
  * O "Testar um texto" da tela usa a detecção do próprio hook (a mesma cópia que vai para as contas), para a tela nunca
- * dizer uma coisa e o hook fazer outra. O hook roda num contexto isolado, sem `fs`, rede nem `process` de verdade: só as
- * funções puras são usadas, e o `main()` dele não roda (`require.main` não é o módulo).
+ * dizer uma coisa e o hook fazer outra. O hook roda num contexto isolado, sem `fs`, rede nem `process` de verdade (só o
+ * `crypto`, para o código de revisão): só as funções puras são usadas, e o `main()` dele não roda (`require.main` não é o
+ * módulo). Devolve os tipos achados entre todos (ligados ou não) e, com os ligados, a versão mascarada e o código que o
+ * bloqueio mostraria.
  */
-export function detectWithHook(text: string): GuardKind[] {
-  if (!hookDetect) {
-    const mod: { exports: { detect?: HookDetect } } = { exports: {} }
-    runInNewContext(guardSource, { module: mod, exports: mod.exports, require: () => ({}), process: { env: {} }, __dirname: '' })
-    if (typeof mod.exports.detect !== 'function') throw new Error('o filtro não exporta detect')
-    hookDetect = mod.exports.detect
+export function detectWithHook(
+  text: string,
+  config: Pick<GuardConfig, 'kinds' | 'mode' | 'review'> & { salt: string | null }
+): GuardTestResult {
+  if (!hookApi) {
+    const mod: { exports: Partial<HookApi> } = { exports: {} }
+    const require = (id: string): unknown => (id === 'node:crypto' ? crypto : {})
+    runInNewContext(guardSource, { module: mod, exports: mod.exports, require, process: { env: {} }, Buffer, __dirname: '' })
+    if (typeof mod.exports.detect !== 'function' || typeof mod.exports.decide !== 'function') {
+      throw new Error('o filtro não exporta detect e decide')
+    }
+    hookApi = mod.exports as HookApi
   }
-  const found = hookDetect(text, [...GUARD_KINDS])
-  return GUARD_KINDS.filter((k) => found.includes(k))
+  const found = hookApi.detect(text, [...GUARD_KINDS], { mode: config.mode })
+  const verdict = hookApi.decide({ prompt: text }, { ...config, files: false })
+  return {
+    found: GUARD_KINDS.filter((k) => found.includes(k)),
+    redacted: verdict?.redacted ?? null,
+    code: verdict?.code ?? null
+  }
 }
 
 /** O hook roda com o `node` do PATH (o mesmo que o Claude Code enxerga). */

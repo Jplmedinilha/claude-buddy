@@ -10,6 +10,7 @@ import {
   commandDir,
   detectWithHook,
   guardByAccount,
+  guardSalt,
   guardState,
   readGuardBlocks,
   installEverywhere,
@@ -280,30 +281,43 @@ describe('filtro de dados pessoais nas contas', { timeout: 30_000 }, () => {
     ])
   })
 
-  it('"Testar um texto" usa a detecção do próprio hook, com todos os tipos', () => {
-    expect(detectWithHook('ana@empresa.com e (11) 98765-4321')).toEqual(['email', 'phone'])
-    expect(detectWithHook('4111 1111 1111 1111')).toEqual(['card'])
-    expect(detectWithHook('rode os testes')).toEqual([])
+  it('"Testar um texto" usa a detecção do próprio hook: todos os tipos, e a versão mascarada e o código dos ligados', () => {
+    const config = { kinds: DEFAULT_GUARD.kinds, mode: 'context' as const, review: true, salt: '0'.repeat(32) }
+    expect(detectWithHook('ana@empresa.com e (11) 98765-4321', config).found).toEqual(['email', 'phone'])
+    expect(detectWithHook('rode os testes', config)).toEqual({ found: [], redacted: null, code: null })
+    const r = detectWithHook('O paciente Pedro Souza tem diabetes.', config)
+    // O nome está desligado no padrão: acha, mas só mascara a saúde.
+    expect(r.found).toEqual(['name', 'health'])
+    expect(r.redacted).toBe('O paciente Pedro Souza tem [HEALTH-1].')
+    expect(r.code).toMatch(/^[0-9A-Z]{4}$/)
+    expect(detectWithHook('O paciente Pedro Souza tem diabetes.', { ...config, review: false }).code).toBeNull()
+    expect(detectWithHook('tratamento de diabetes', { ...config, mode: 'strict' }).found).toEqual(['health'])
   })
 
   it('lê o contador de bloqueios e apaga o que passou de 30 dias', () => {
     const { config } = accounts()
     const log = join(dirname(config), 'buddy-guard-log.jsonl')
-    expect(readGuardBlocks(log)).toEqual({ total: 0, kinds: {} })
+    expect(readGuardBlocks(log)).toEqual({ total: 0, kinds: {}, reviewed: 0 })
     const now = 200 * 86_400_000
     const recent = JSON.stringify({ at: now - 1000, kinds: ['cpf'] })
     mkdirSync(dirname(log), { recursive: true })
     writeFileSync(log, `${recent}\n${JSON.stringify({ at: now - 40 * 86_400_000, kinds: ['card'] })}\n`)
-    expect(readGuardBlocks(log, now)).toEqual({ total: 1, kinds: { cpf: 1 } })
+    expect(readGuardBlocks(log, now)).toEqual({ total: 1, kinds: { cpf: 1 }, reviewed: 0 })
     expect(readFileSync(log, 'utf8')).toBe(`${recent}\n`)
   })
 
-  it('grava a configuração que o hook lê (tipos e idioma)', () => {
+  it('grava a configuração que o hook lê, e o sal fica o mesmo', () => {
     const { config } = accounts()
-    writeGuardConfig(config, ['cpf', 'email'], 'en')
-    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ kinds: ['cpf', 'email'], lang: 'en', files: true })
+    const salt = guardSalt(config)
+    expect(salt).toMatch(/^[0-9a-f]{32}$/)
+    // Sem arquivo, cada chamada sorteia: só o gravado é mantido.
+    expect(guardSalt(config)).not.toBe(salt)
+    const written = { kinds: ['cpf', 'email'] as const, lang: 'en' as const, files: true, mode: 'strict' as const, copy: false, review: true, salt }
+    writeGuardConfig(config, written)
+    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual(written)
+    expect(guardSalt(config)).toBe(salt)
     const hook = createRequire(import.meta.url)('../../hooks/buddy-guard.js') as { readConfig(f: string): unknown }
-    expect(hook.readConfig(config)).toEqual({ kinds: ['cpf', 'email'], lang: 'en', files: true })
+    expect(hook.readConfig(config)).toEqual({ kinds: ['cpf', 'email'], lang: 'en', files: true, mode: 'strict', copy: false, review: true, salt })
   })
 
   it('atualiza uma cópia antiga do filtro, e não cria cópia que não existia', () => {

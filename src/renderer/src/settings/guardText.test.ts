@@ -3,7 +3,7 @@ import { strings } from '../../../shared/i18n'
 import { blocksHint, guardTestResult, wouldBlock } from './guardText'
 
 const t = strings('pt')
-const on = { enabled: true, kinds: ['cpf', 'card'] as ('cpf' | 'card')[], files: true }
+const on = { enabled: true, kinds: ['cpf', 'card'] as ('cpf' | 'card')[], files: true, mode: 'context' as const, redact: true, review: true }
 
 describe('guardTestResult', () => {
   it('nada achado: passaria', () => {
@@ -27,12 +27,23 @@ describe('guardTestResult', () => {
 
 describe('blocksHint', () => {
   it('detalha os tipos da semana, na ordem da tela, e sempre lembra o que é guardado', () => {
-    expect(blocksHint({ total: 3, kinds: { email: 1, cpf: 2 } }, t)).toBe(
+    expect(blocksHint({ total: 3, kinds: { email: 1, cpf: 2 }, reviewed: 0 }, t)).toBe(
       '2 × CPF, 1 × E-mail. Guarda só a hora e o tipo de dado, nunca o texto.'
     )
-    expect(blocksHint({ total: 0, kinds: {} }, t)).toBe('Guarda só a hora e o tipo de dado, nunca o texto.')
-    expect(blocksHint({ total: 2, kinds: { file: 1, secret: 1 } }, t)).toBe(
+    expect(blocksHint({ total: 0, kinds: {}, reviewed: 0 }, t)).toBe('Guarda só a hora e o tipo de dado, nunca o texto.')
+    expect(blocksHint({ total: 2, kinds: { file: 1, secret: 1 }, reviewed: 0 }, t)).toBe(
       '1 × Chaves de API e tokens, 1 × Arquivo sensível. Guarda só a hora e o tipo de dado, nunca o texto.'
+    )
+  })
+})
+
+describe('blocksHint: liberações', () => {
+  it('as liberações pelo "Eu revisei" vêm à parte, no fim', () => {
+    expect(blocksHint({ total: 1, kinds: { health: 1 }, reviewed: 2 }, t)).toBe(
+      '1 × Saúde. Guarda só a hora e o tipo de dado, nunca o texto. 2 prompts liberados por "Eu revisei".'
+    )
+    expect(blocksHint({ total: 0, kinds: {}, reviewed: 1 }, strings('en'))).toBe(
+      'Keeps only the time and the kind of data, never the text. 1 prompt sent with "I checked it".'
     )
   })
 })

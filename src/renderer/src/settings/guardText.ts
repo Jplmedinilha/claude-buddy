@@ -21,8 +21,12 @@ export function guardTestResult(found: readonly GuardKind[], guard: GuardPrefs, 
 /** O nome de um tipo do contador: os tipos de dado da tela e o arquivo sensível. */
 const blockName = (k: BlockKind, t: Strings): string => (k === 'file' ? t.guardFileBlocks : t.guardKinds[k])
 
-/** "2 × CPF, 1 × E-mail. Guarda só…", ou só a explicação, sem bloqueio nenhum na semana. */
+/**
+ * "2 × CPF, 1 × E-mail. Guarda só…", ou só a explicação, sem bloqueio nenhum na semana. As liberações pelo "Eu revisei"
+ * vêm no fim, à parte (não são bloqueios).
+ */
 export function blocksHint(blocks: GuardBlocks, t: Strings): string {
   const parts = BLOCK_KINDS.filter((k) => blocks.kinds[k]).map((k) => `${blocks.kinds[k]} × ${blockName(k, t)}`)
-  return parts.length > 0 ? t.guardBlocksDetail(parts.join(', ')) : t.guardBlocksHint
+  const hint = parts.length > 0 ? t.guardBlocksDetail(parts.join(', ')) : t.guardBlocksHint
+  return blocks.reviewed > 0 ? `${hint} ${t.guardReviewed(blocks.reviewed)}` : hint
 }
