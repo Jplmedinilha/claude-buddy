@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import type { FestiveKind } from '../../shared/festive'
 import type { Away, Point } from '../../shared/flight'
 import type { BuddyApi } from '../../shared/types'
 
@@ -47,6 +48,8 @@ interface GrabOptions {
   away: boolean
   /** Lado do quadro desenhado (pixels CSS). */
   size: number
+  /** A roupa da festa que ele veste agora. */
+  costume: FestiveKind | null
   /** Movimento reduzido: ao soltar, ele reaparece no lugar. */
   still: () => boolean
   onClick: () => void
@@ -89,12 +92,12 @@ export class BuddyGrab {
   }
 
   move(p: Point): void {
-    const { slot, size, still, onGrab } = this.options
+    const { slot, size, costume, still, onGrab } = this.options
     if (!this.track.move(p) || this.carried.has(slot) || !this.feet) return
     this.carried.add(slot)
     this.holding = true
     this.sent = this.feet
-    this.port.grab({ slot, size, ...this.feet, still: still() })
+    this.port.grab({ slot, size, ...this.feet, still: still(), costume })
     onGrab()
   }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { flightUnit, type FlightLook } from '../../../shared/flight'
 import { animationFor } from '../sprites'
-import { lookAt, paintLook, type GearPose } from '../sprites/paint'
+import { lookAt, NO_VIBE, paintLook, type GearPose, type Vibe } from '../sprites/paint'
 import { ART } from '../sprites/types'
 
 const NO_GEAR: GearPose = { gear: null, pose: 'off' }
@@ -18,6 +18,8 @@ export function FlyingBuddy() {
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     let look: FlightLook | null = null
+    /** Do que ele tinha por cima, só a roupa da festa vai junto. */
+    let vibe: Vibe = NO_VIBE
     let start = 0
     let unit = 0
     let drawn = ''
@@ -50,7 +52,7 @@ export function FlyingBuddy() {
       if (side !== canvas.style.width) canvas.style.width = canvas.style.height = side
 
       const frame = Math.floor((Math.max(0, t - start) / 1000) * anim.fps) % anim.frameCount
-      const pose = lookAt(look.anim, frame, NO_GEAR, null, true, t)
+      const pose = lookAt(look.anim, frame, NO_GEAR, null, true, t, vibe)
       if (pose.key === drawn) return
       drawn = pose.key
       paintLook(ctx, px, anim, pose, look.slot)
@@ -59,6 +61,7 @@ export function FlyingBuddy() {
     const off = window.buddy.onFlight((next) => {
       if (next.anim !== look?.anim) start = performance.now()
       look = next
+      vibe = { ...NO_VIBE, costume: next.costume }
       // Outro boneco pode ter os mesmos quadros do anterior: desenha de novo sempre.
       drawn = ''
       told = false

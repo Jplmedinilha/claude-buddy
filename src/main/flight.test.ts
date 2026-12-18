@@ -89,7 +89,7 @@ interface View {
   destroy(): void
 }
 
-const GRAB = { slot: 2, size: 96, x: 50, y: 250, still: false }
+const GRAB = { slot: 2, size: 96, x: 50, y: 250, still: false, costume: 'christmas' }
 
 describe('createFlightControl', () => {
   let widget: View
@@ -139,7 +139,7 @@ describe('createFlightControl', () => {
     expect(scans).toEqual([true])
     from(view, 'buddy:flight-ready')
     pass(32)
-    expect(view.sent).toEqual([['buddy:flight', { slot: 2, size: 96, anim: 'flailing', flip: false }]])
+    expect(view.sent).toEqual([['buddy:flight', { slot: 2, size: 96, anim: 'flailing', flip: false, costume: 'christmas' }]])
     // À mostra, mas transparente: ainda não desenhou.
     expect([view.visible, view.opacity, away()]).toEqual([true, 0, []])
     from(view, 'buddy:flight-ready')

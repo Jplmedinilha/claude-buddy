@@ -30,7 +30,7 @@ Na época de cada festa, os bonecos se vestem a caráter. É pela graça, como o
 - Roupas e festas criadas pela pessoa, e feriados de outros países.
 - Roupa diferente para cada boneco: todos vestem a mesma.
 - Cenário de festa (árvore, abóbora, neve).
-- Roupa durante o voo do "jogar bonecos": o design dele já tira todas as camadas até o boneco voltar.
+- Fone e chapéu de sexta durante o voo do "jogar bonecos". A roupa da festa vai junto (mudou em 18/12, depois do teste no app: sem ela, parecia defeito).
 
 ## Restrições
 - **Preferência à parte (`Settings.festive`), fora de `life`.** `parseLife` recusa o objeto inteiro quando falta um campo. Uma chave nova ali devolveria ao padrão as escolhas de todo mundo que já usa o app.

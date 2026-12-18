@@ -148,7 +148,7 @@ function createFlyer(slot: number, sky: Sky) {
     // Posição e tamanho a cada quadro: entre monitores de escalas diferentes, o Windows recalcula o tamanho.
     view.setBounds(toBounds(flightBounds(pose, t.grab.size)))
     if (t.look?.anim !== pose.anim || t.look.flip !== pose.flip) {
-      t.look = { slot, size: t.grab.size, anim: pose.anim, flip: pose.flip }
+      t.look = { slot, size: t.grab.size, anim: pose.anim, flip: pose.flip, costume: t.grab.costume }
       view.webContents.send('buddy:flight', t.look)
     }
     if (view.isVisible()) return

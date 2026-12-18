@@ -22,7 +22,7 @@ Escolhida pelo usuário em 2026-12-18: **com subagentes** (`superpowers:subagent
 ## Global Constraints
 
 - Trabalhe só no worktree `C:/1_PROJECTS/7_OTHERS/claude-widget/.claude/worktrees/roupas-festivas`, na branch `feat/roupas-festivas`. Não edite nem faça commit na pasta principal.
-- **O boneco jogado pela tela (`FlyingBuddy`, `main/flight.ts`) voa sem roupa**, como já voa sem fone nem chapéu. Não passe `costume` para ele.
+- **O boneco jogado pela tela (`FlyingBuddy`, `main/flight.ts`) voa sem roupa**, como já voa sem fone nem chapéu. Não passe `costume` para ele.  _(Mudou depois do teste no app: a roupa vai junto; veja a spec.)_
 - **`r` (vermelho) nas roupas é exceção aprovada** à regra do `CLAUDE.md` sobre o LED da webcam: gorro, cachecol, plumas e xadrez são roupa, longe da webcam. A Task 6 registra isso lá.
 - **Nunca abra o app com a pasta de usuário real.** Ao abrir, ele instala o filtro no `settings.json` de toda conta que achar em `homedir()`, apontando para a pasta de dados dele. Uma pasta temporária ali quebraria os prompts da pessoa. Para conferir telas, use só o Vite (sem Electron). Quando precisar do widget de verdade, as duas coisas juntas: `USERPROFILE` apontando para uma pasta vazia no scratchpad **e** `--user-data-dir` em outra. Antes e depois, compare o hash de `~/.claude*/settings.json` e de `%APPDATA%/claude-buddy/*.json`. O Claude Buddy instalado está aberto: não o feche, e encerre só os processos que você abriu, pelo PID.
 - Rode o Vitest com a letra do drive em maiúscula (`cd C:/…`), senão todo arquivo falha.

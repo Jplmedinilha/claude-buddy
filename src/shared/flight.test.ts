@@ -434,12 +434,17 @@ describe('Flight: pressa e imprevistos', () => {
 })
 
 describe('pedidos do widget', () => {
-  const grab = { slot: 2, size: 96, x: 120.5, y: 250, still: false }
+  const grab = { slot: 2, size: 96, x: 120.5, y: 250, still: false, costume: null }
 
   it('parseGrab: aceita um pedido certo e só os campos dele', () => {
     expect(parseGrab(grab)).toEqual(grab)
     // 8: barra de tarefas baixa numa escala alta.
     expect(parseGrab({ ...grab, slot: 5, size: 8, still: true, outro: 1 })).toEqual({ ...grab, slot: 5, size: 8, still: true })
+  })
+
+  it('parseGrab: ele voa com a roupa que vestia; festa desconhecida ou ausente vira sem roupa, e ele voa assim mesmo', () => {
+    expect(parseGrab({ ...grab, costume: 'christmas' })).toEqual({ ...grab, costume: 'christmas' })
+    for (const costume of ['natal', 3, {}, undefined]) expect(parseGrab({ ...grab, costume })).toEqual(grab)
   })
 
   it.each([

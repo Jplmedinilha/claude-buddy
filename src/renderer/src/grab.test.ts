@@ -48,6 +48,19 @@ describe('GrabTrack', () => {
 })
 
 describe('BuddyGrab', () => {
+  it('agarrar manda ao main a roupa que ele veste naquela hora', () => {
+    const grabs: unknown[] = []
+    const port = { grab: (g: unknown) => void grabs.push(g), throwBuddy: () => {}, buddyHome: () => {}, setInteractive: () => {} }
+    const options = { slot: 1, away: false, size: 96, costume: null, still: () => false, onClick: () => {}, onGrab: () => {} }
+    const g = new BuddyGrab(port, new Set(), options)
+    // A festa começou (ou foi trocada nas configurações) depois de ele aparecer.
+    g.options = { ...options, costume: 'christmas' }
+    g.frame({ feet: { x: 100, y: 130 }, box: { x: 82, y: 64 } }, false)
+    g.press({ x: 100, y: 100 })
+    g.move({ x: 110, y: 100 })
+    expect(grabs).toEqual([{ slot: 1, size: 96, x: 100, y: 130, still: false, costume: 'christmas' }])
+  })
+
   let carried: Set<number>
   let sent: unknown[][]
   let clicks: number[]
@@ -74,6 +87,7 @@ describe('BuddyGrab', () => {
       slot,
       away: false,
       size: 96,
+      costume: null,
       still: () => false,
       onClick: () => void clicks.push(slot),
       onGrab: () => void grabs.push(slot)

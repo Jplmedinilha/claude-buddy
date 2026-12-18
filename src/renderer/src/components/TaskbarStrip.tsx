@@ -88,6 +88,7 @@ function StripBuddy(props: Readonly<StripBuddyProps>) {
     away,
     clickable: vibe.clickable,
     size: side,
+    costume: vibe.costume,
     forceMotion,
     onClick: onPoke,
     onGrab: wake

@@ -177,6 +177,7 @@ export function Buddy(props: Readonly<BuddyProps>) {
     away,
     clickable: vibe.clickable,
     size: ART * artUnit(),
+    costume: vibe.costume,
     forceMotion,
     onClick: onPoke,
     onGrab: wake

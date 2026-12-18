@@ -1,3 +1,4 @@
+import { FESTIVE_KINDS, type FestiveKind } from './festive'
 import { ART_SIZE, type Rect } from './layout'
 import { BUDDY_LIMIT } from './prefs'
 
@@ -65,6 +66,8 @@ export interface Grab extends Point {
   size: number
   /** Movimento reduzido: ao soltar, ele reaparece no lugar. */
   still: boolean
+  /** A roupa da festa que ele vestia ao ser agarrado: vai com ele até voltar. */
+  costume: FestiveKind | null
 }
 
 /** Um boneco saiu do lugar (o widget o esconde) ou o voo dele acabou. */
@@ -79,6 +82,7 @@ export interface FlightLook {
   size: number
   anim: FlightAnim
   flip: boolean
+  costume: FestiveKind | null
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -102,7 +106,9 @@ export function parseGrab(raw: unknown): Grab | null {
   const slot = parseSlot((raw as Record<string, unknown>).slot)
   if (slot === null) return null
   if (!finite(size) || size < 8 || size > 256 || typeof still !== 'boolean') return null
-  return { slot, size, ...feet, still }
+  // Roupa desconhecida não impede o voo: ele só vai sem ela.
+  const costume = FESTIVE_KINDS.find((k) => k === (raw as Record<string, unknown>).costume) ?? null
+  return { slot, size, ...feet, still, costume }
 }
 
 /** Na mão, quanto os pés ficam abaixo do cursor (pixels de arte): ele pende pela cabeça. */
