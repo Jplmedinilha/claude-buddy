@@ -1,6 +1,7 @@
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import {
   FESTIVE_KINDS,
+  festiveOn,
   festiveWindow,
   pendingFestive,
   spanFrom,
@@ -21,6 +22,8 @@ import {
   type GuardTestResult
 } from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
+import { FittingRoom } from './FittingRoom'
+import { PageVisible } from './pageVisible'
 import { blocksHint, guardTestResult, wouldBlock } from './guardText'
 import { PAGES, navMarks, type PageId } from './pages'
 import {
@@ -147,12 +150,6 @@ function Toggle({
     </Row>
   )
 }
-
-/**
- * A página aberta é visível. O provador da Task 5 lê isto para parar de animar enquanto está escondido: as páginas
- * continuam montadas (o que foi digitado e o resultado do "Procurar agora" ficam), só com `hidden`.
- */
-export const PageVisible = createContext(true)
 
 /** Uma página das configurações. Sem busca só a atual aparece; com busca aparecem todas, e as linhas se filtram sozinhas. */
 export function Page({ id, current, children }: Readonly<{ id: PageId; current: PageId; children: ReactNode }>) {
@@ -316,6 +313,12 @@ function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
     set({ key: 'festive', value: next })
   }
   const today = new Date()
+  // O provador vale com tudo desligado, e o que foi aberto fica aberto quando a busca esconde a linha.
+  const [fitting, setFitting] = useState<{ open: boolean; kind: FestiveKind }>(() => ({
+    open: false,
+    kind: festiveOn(new Date(), { ...view.festive, enabled: true, off: [] }) ?? 'christmas'
+  }))
+  const kindId = useId()
   const bad = (kind: FestiveKind): boolean => {
     const d = drafts[kind]
     return d !== undefined && spanFrom(kind, d.start, d.end) === null
@@ -384,6 +387,33 @@ function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
         checked={prefs.enabled}
         onChange={(enabled) => commit({ ...latest.current, enabled })}
       />
+      <Row label={t.fitting} hint={t.fittingHint} htmlFor={kindId} stack>
+        <div className="inline">
+          <select
+            className="select"
+            id={kindId}
+            value={fitting.kind}
+            onChange={(e) => setFitting({ ...fitting, kind: e.target.value as FestiveKind })}
+          >
+            {FESTIVE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {t.festiveKinds[k]}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={fitting.open}
+            onClick={() => setFitting({ ...fitting, open: !fitting.open })}
+          >
+            {fitting.open ? t.fittingClose : t.fittingOpen}
+          </button>
+        </div>
+        {fitting.open ? (
+          <FittingRoom kind={fitting.kind} forceMotion={view.forceMotion} label={t.fittingLabel(t.festiveKinds[fitting.kind])} />
+        ) : null}
+      </Row>
       <fieldset className="group" ref={group} disabled={!prefs.enabled}>
         {FESTIVE_KINDS.map((kind) => {
           const name = t.festiveKinds[kind]
