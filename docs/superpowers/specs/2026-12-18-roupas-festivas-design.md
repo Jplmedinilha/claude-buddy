@@ -84,6 +84,6 @@ Navegação: a alternativa eram seções que abrem e fecham na mesma coluna. Ela
 - **Duas festas no mesmo dia:** vale a que começou por último. Esticar o Natal até 31/12 não apaga o Ano Novo.
 - **Ordem do desenho:** a peça de corpo vem logo depois do corpo, por trás do que ele segura. O chapéu vem depois do fone ou do headset. A lanterna passa a ser desenhada depois do chapéu, senão a aba a esconde.
 - **Coração:** sobe conforme a altura do chapéu.
-- **Espaço em cima da pílula:** a janela da faixa reserva 18 pixels de arte acima da pílula (`ROOF_ART`). Andando ali com o chapéu mais alto, o boneco precisa de 22. O valor sobe para 22, o que também conserta o chapéu de sexta, cortado ali hoje. No alto do pulo para a pílula, a ponta do chapéu ainda pode ser cortada por um instante.
+- **Espaço em cima da pílula:** a janela da faixa reserva 18 pixels de arte acima da pílula (`ROOF_ART`). Andando ali com o chapéu mais alto, o boneco precisa de 23 (22 mais 1 do balanço da música). O valor sobe para 23, o que também conserta o chapéu de sexta, cortado ali hoje. No alto do pulo para a pílula, a ponta do chapéu ainda pode ser cortada por um instante.
 - **A preferência guarda só o que a pessoa mudou:** as festas desligadas (`off`) e as datas alteradas (`dates`). Assim, uma festa que surgir numa versão futura já vem ligada e com a data dela.
 - **A arte foi conferida:** as seis roupas foram desenhadas com o código do app em todos os quadros, sem corte na borda de 32×32, inclusive com o coração.

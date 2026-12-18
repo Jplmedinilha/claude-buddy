@@ -2,6 +2,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useRef, useState
 import {
   FESTIVE_KINDS,
   festiveOn,
+  isMoving,
   festiveWindow,
   pendingFestive,
   spanFrom,
@@ -106,14 +107,23 @@ function Row({
   hint,
   htmlFor,
   stack,
+  error,
   children
-}: Readonly<{ label: string; hint?: string; htmlFor?: string; stack?: boolean; children: ReactNode }>) {
+}: Readonly<{
+  label: string
+  hint?: string
+  htmlFor?: string
+  stack?: boolean
+  /** Erro da linha: vai dentro dela, embaixo, para aparecer e sumir junto com a linha na busca. */
+  error?: { id: string; text: string }
+  children: ReactNode
+}>) {
   const query = useContext(SearchQuery)
   const sectionMatched = useContext(SectionMatched)
   if (query && !sectionMatched && !matchesSearch(query, label, hint)) return null
   return (
     // `stack`: o controle vai embaixo do texto, na largura toda (uma caixa de texto não cabe ao lado).
-    <div className={stack ? 'srow srow--stack' : 'srow'}>
+    <div className={`${stack ? 'srow srow--stack' : 'srow'}${error ? ' srow--error' : ''}`}>
       <div className="srow__text">
         {htmlFor ? (
           <label className="srow__label" htmlFor={htmlFor}>
@@ -125,6 +135,11 @@ function Row({
         {hint ? <span className="srow__hint">{hint}</span> : null}
       </div>
       <div className="srow__control">{children}</div>
+      {error ? (
+        <p className="field-error srow__error" id={error.id} role="alert">
+          {error.text}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -292,8 +307,6 @@ function TimeInput({
 /** Rascunho das datas de uma festa, como o campo de data entrega ('AAAA-MM-DD', ou '' enquanto incompleto). */
 type DateDraft = { start: string; end: string }
 
-const isMovingKind = (kind: FestiveKind): boolean => kind === 'carnival' || kind === 'easter'
-
 /**
  * As roupas festivas. A preferência é um objeto só: toda mudança parte do `view.festive` mais recente, então uma linha
  * nunca desfaz outra. Datas pela metade nunca são salvas: o que foi digitado fica no rascunho da festa (com o erro
@@ -421,7 +434,11 @@ function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
           const invalid = bad(kind)
           return (
             <Fragment key={kind}>
-              <Row label={name} hint={isMovingKind(kind) ? t.festiveMoving : t.festiveYearly}>
+              <Row
+                label={name}
+                hint={isMoving(kind) ? t.festiveMoving : t.festiveYearly}
+                error={invalid ? { id: `festive-error-${kind}`, text: t.festiveError } : undefined}
+              >
                 <div className="inline" onBlur={leave(kind)}>
                   <input
                     type="date"
@@ -452,11 +469,6 @@ function FestiveSection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
                   />
                 </div>
               </Row>
-              {invalid ? (
-                <p className="field-error" id={`festive-error-${kind}`} role="alert">
-                  {t.festiveError}
-                </p>
-              ) : null}
             </Fragment>
           )
         })}

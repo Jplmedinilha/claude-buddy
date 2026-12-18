@@ -178,8 +178,8 @@ export function paintLook(
   const head = anim.head?.(look.frame) ?? null
   if (!head) return
   const covered = (x: number, y: number): boolean => anim.covers?.(look.frame, x, y) ?? false
-  // Ordem, de baixo para cima: corpo; olheiras, bocejo e olhos fechados; suor; fone ou headset; lanterna; chapéu de
-  // festa; "z" e coração. O que fica no rosto passa por trás do que ele segura na frente (livro, notebook).
+  // Ordem, de baixo para cima: corpo; olheiras, bocejo e olhos fechados; suor; fone ou headset; roupa da festa ou chapéu
+  // de festa; lanterna; "z" e coração. O que fica no rosto passa por trás do que ele segura na frente (livro, notebook).
   const { eyes, face, top, above } = vibeLayers(head, look.extras)
   for (const l of eyes) paint(ctx, l, tint)
   for (const l of face) paint(ctx, l, tint, covered)

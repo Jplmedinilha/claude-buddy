@@ -313,7 +313,7 @@ it.each(FESTIVE_KINDS)('%s: não cobre os óculos nem a boca', (kind) => {
 })
 it.each(FESTIVE_KINDS)('%s: cabe na janela da faixa, andando em cima da pílula', (kind) => {
   // Andando, a cabeça fica 15 pixels acima do chão.
-  expect(15 + OUTFITS[kind].up).toBeLessThanOrEqual(ROOF_ART)
+  expect(15 + OUTFITS[kind].up + 1).toBeLessThanOrEqual(ROOF_ART)
 })
 ```
 
@@ -347,7 +347,7 @@ it('o coração fica uma linha acima do chapéu', () => {
   - `lookAt`: `party: vibe.party && !vibe.costume`, e `costume` entra na `key`.
   - `vibeLayers`: `outfitBody` é o primeiro de `face`, para passar por trás do que ele segura. Em `top`, a ordem é roupa, chapéu de festa, lanterna.
   - `heart`: `y = head.y - HEART.length - (hatRows ? hatRows + 1 : 2)`. `hatRows` é `up` com roupa, `PARTY_HAT.length` com o chapéu de festa e 0 sem nada.
-  - `ROOF_ART` passa de 18 para 22, com o comentário citando os chapéus.
+  - `ROOF_ART` passa de 18 para 23, com o comentário citando os chapéus.
 - [ ] **Step 5: ligar no widget.** `Buddy` e `TaskbarStrip` passam `costume: vibe.costume`. No `App`, `costume: festiveOn(date, DEFAULT_FESTIVE)`, que a Task 4 troca pela preferência.
 - [ ] **Step 6:** `npx vitest run src/renderer src/shared/taskbar.test.ts` e `npm run typecheck`. Esperado: PASS, inclusive `strip.test.ts` e `stage.test.ts`. Se algum teste tiver o `lift` antigo como número fixo, atualize pela conta de `stripLayout`.
 - [ ] **Step 7:** commit `Roupas das seis festas por cima dos bonecos`.

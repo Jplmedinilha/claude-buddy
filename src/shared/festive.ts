@@ -39,7 +39,8 @@ const MAX_DAYS = 60
 const MAX_OFFSET = 366
 const DAY_MS = 864e5
 
-const isMoving = (kind: FestiveKind): boolean => kind === 'carnival' || kind === 'easter'
+/** Festa que muda de data todo ano (Carnaval e Páscoa). */
+export const isMoving = (kind: FestiveKind): boolean => kind === 'carnival' || kind === 'easter'
 
 /** Número do dia pelos campos de calendário. Em UTC de propósito: o horário de verão não desloca a conta. */
 const dayNum = (y: number, m: number, d: number): number => Date.UTC(y, m - 1, d) / DAY_MS

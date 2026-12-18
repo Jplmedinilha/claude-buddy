@@ -24,8 +24,8 @@ describe('peças das roupas', () => {
     expect(outfitBody({ x: 0, y: 0 }, kind).y).toBe(10)
   })
   it.each(FESTIVE_KINDS)('%s: cabe na janela da faixa, andando em cima da pílula', (kind) => {
-    // Andando, a cabeça fica 15 pixels acima do chão.
-    expect(15 + OUTFITS[kind].up).toBeLessThanOrEqual(ROOF_ART)
+    // Andando, a cabeça fica 15 pixels acima do chão, e com música o balanço (`grooveOffset`) ainda sobe 1.
+    expect(15 + OUTFITS[kind].up + 1).toBeLessThanOrEqual(ROOF_ART)
   })
 })
 
