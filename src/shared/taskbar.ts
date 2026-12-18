@@ -26,9 +26,9 @@ export const STRIP_GAP = 6
 const PAD_PX = 2
 /**
  * Quanto do boneco (em pixels de arte) passa da linha onde ele pisa, andando em cima da pílula: o corpo de 14, o fone e
- * uma folga para o pulo. O resto do quadro de 32 é transparente e pode ficar fora da janela.
+ * uma folga para o pulo. Os chapéus das festas sobem até 7 acima da cabeça (15 acima do chão), por isso 22. O resto do quadro de 32 é transparente e pode ficar fora da janela.
  */
-export const ROOF_ART = 18
+export const ROOF_ART = 22
 
 /**
  * A área da barra de tarefas (DIP). `reserved` = achada pelo espaço que ela reserva; senão, suposta na borda de baixo.

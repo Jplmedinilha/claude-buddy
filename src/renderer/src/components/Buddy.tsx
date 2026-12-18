@@ -298,6 +298,7 @@ export function Buddy(props: Readonly<BuddyProps>) {
       const music = musicRef.current
       const look = lookAt(pose.name, pose.frame, gear.pose(music, meetingRef.current, t), music, still(), t, {
         party: vibe.party,
+        costume: vibe.costume,
         mood: vibe.mood,
         tired: vibe.tired.has(tint),
         headlamp: vibe.headlamp && vibe.tired.has(tint),

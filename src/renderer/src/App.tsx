@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clockTime, realDelay, type ClockOptions } from '../../shared/clock'
+import { DEFAULT_FESTIVE, festiveOn } from '../../shared/festive'
 import { LOCALE } from '../../shared/i18n'
 import { DEFAULT_ALERT, DEFAULT_MAX_BUDDIES } from '../../shared/prefs'
 import { cardFor, winFor } from '../../shared/layout'
@@ -251,6 +252,7 @@ export function App() {
     minute,
     life,
     party: partyDay(date.getDay(), life),
+    costume: festiveOn(date, DEFAULT_FESTIVE),
     mood: lifeDebug.mood ?? (life.sweat ? mood : 'calm'),
     tired: overtime ? tired : new Set(),
     headlamp: overtime && headlampHour(minute),

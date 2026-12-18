@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FestiveKind } from '../../shared/festive'
 import type { BuddyLife } from '../../shared/life'
 import type { Mood } from '../../shared/mood'
 import type { CrewMember } from '../../shared/types'
@@ -14,6 +15,8 @@ export interface CrewVibe {
   life: BuddyLife
   /** Sexta-feira com o chapéu ligado. */
   party: boolean
+  /** A festa da época: a roupa dos bonecos (no lugar do chapéu de festa). */
+  costume: FestiveKind | null
   mood: Mood
   /** Slots cansados (hora extra com evento nos últimos 10 min). */
   tired: ReadonlySet<number>

@@ -134,6 +134,7 @@ function StripBuddy(props: Readonly<StripBuddyProps>) {
       const music = musicRef.current
       const look = lookAt(name, frame, gear.pose(music, meetingRef.current, t), music, still, t, {
         party: vibe.party,
+        costume: vibe.costume,
         mood: vibe.mood,
         tired: vibe.tired.has(slot),
         headlamp: vibe.headlamp && vibe.tired.has(slot),

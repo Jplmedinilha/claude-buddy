@@ -1,5 +1,6 @@
 // Desenho de um quadro do boneco com o que vai por cima (fone ou headset, dança, notinha, chapéu de festa, suor, cansaço,
-// cochilo, coração). Usado pelo boneco do palco (`Buddy`) e pelos da faixa da barra de tarefas (`TaskbarStrip`).
+// cochilo, coração, roupa da festa). Usado pelo boneco do palco (`Buddy`) e pelos da faixa da barra de tarefas (`TaskbarStrip`).
+import type { FestiveKind } from '../../../shared/festive'
 import { overlayFor } from '../../../shared/meeting'
 import type { Mood } from '../../../shared/mood'
 import type { MeetingState, MusicState } from '../../../shared/types'
@@ -9,7 +10,8 @@ import { drawHeadset, gearFor, gearPose, type Gear } from './headset'
 import { heart } from './heart'
 import { drawMusic, grooveOffset, NO_GROOVE, noteAt, type PhonesPose } from './music'
 import { closedEyes, zzz, zzzFrame } from './nap'
-import { partyHat } from './party'
+import { OUTFITS, outfitBody, outfitHat } from './outfits'
+import { PARTY_HAT, partyHat } from './party'
 import { panicShake, sweatDrops, sweatFrame } from './sweat'
 import { eyeBags, headlamp, yawnMouth, yawning } from './tired'
 import type { Animation } from './types'
@@ -41,6 +43,8 @@ export class GearTrack {
 export interface Vibe {
   /** Chapéu de festa (sexta-feira). */
   party: boolean
+  /** A roupa da festa da época: no lugar do chapéu de festa. */
+  costume: FestiveKind | null
   /** Suor e pânico pelo uso (já `calm` com o suor desligado). */
   mood: Mood
   /** Hora extra com evento nos últimos 10 min: olheiras e bocejo. */
@@ -55,7 +59,7 @@ export interface Vibe {
   slot: number
 }
 
-export const NO_VIBE: Vibe = { party: false, mood: 'calm', tired: false, headlamp: false, asleep: false, heartUntil: 0, slot: 0 }
+export const NO_VIBE: Vibe = { party: false, costume: null, mood: 'calm', tired: false, headlamp: false, asleep: false, heartUntil: 0, slot: 0 }
 
 /** Onde ele não boceja: o aviso e o tonto ficam claros, e andando, pulando ou se alongando a boca está ocupada. */
 const NO_YAWN: readonly AnimName[] = ['waving', 'dizzy', 'walk', 'standUp', 'grab', 'cheering', 'perchedCheering', 'stretching']
@@ -63,6 +67,7 @@ const NO_YAWN: readonly AnimName[] = ['waving', 'dizzy', 'walk', 'standUp', 'gra
 /** As camadas da vida que valem neste quadro (cada uma anima a no máximo 4 fps). */
 interface Extras {
   party: boolean
+  costume: FestiveKind | null
   sweat: number | null
   panic: boolean
   bags: boolean
@@ -105,7 +110,9 @@ export function lookAt(
   // O tremor do pânico se soma ao balanço da música (sem tremor com movimento reduzido).
   if (panic && !still) groove.dx += panicShake(t)
   const extras: Extras = {
-    party: vibe.party,
+    // Com a roupa, o chapéu de festa fica de fora: os dois disputam a cabeça.
+    party: vibe.party && !vibe.costume,
+    costume: vibe.costume,
     sweat: sweating ? (still ? 0 : sweatFrame(t)) : null,
     panic,
     bags: vibe.tired,
@@ -118,7 +125,7 @@ export function lookAt(
   const e = extras
   const key =
     `${name}:${frame}:${gear.gear}:${gear.pose}:${groove.dx},${groove.dy}:${note?.x},${note?.y}` +
-    `:${+e.party}${e.sweat ?? '-'}${+e.panic}${+e.bags}${+e.yawn}${+e.lamp}${+e.asleep}${e.z ?? '-'}${+e.heart}`
+    `:${+e.party}${e.sweat ?? '-'}${+e.panic}${+e.bags}${+e.yawn}${+e.lamp}${+e.asleep}${e.z ?? '-'}${+e.heart}:${e.costume ?? '-'}`
   return { frame, gear, groove, note, extras, key }
 }
 
@@ -131,15 +138,19 @@ export function vibeLayers(
   // dorme na cadeira, onde nada fica na frente do rosto.
   const eyes: Layer[] = e.asleep ? [closedEyes(head)] : []
   const face: Layer[] = []
+  // A roupa do peito vai primeiro: passa por trás do que ele segura.
+  if (e.costume) face.push(outfitBody(head, e.costume))
   if (e.bags) face.push(...eyeBags(head))
   if (e.yawn) face.push(yawnMouth(head))
   if (e.sweat !== null) face.push(...sweatDrops(head, e.sweat, e.panic))
   const top: Layer[] = []
-  if (e.lamp) top.push(headlamp(head))
+  if (e.costume) top.push(outfitHat(head, e.costume))
   if (e.party) top.push(partyHat(head))
+  if (e.lamp) top.push(headlamp(head))
   const above: Layer[] = []
   if (e.z !== null) above.push(zzz(head, e.z))
-  if (e.heart) above.push(heart(head, e.party))
+  // O coração fica uma linha acima do que cobre a cabeça: a roupa, o chapéu de festa ou nada.
+  if (e.heart) above.push(heart(head, e.costume ? OUTFITS[e.costume].up : e.party ? PARTY_HAT.length : 0))
   return { eyes, face, top, above }
 }
 
