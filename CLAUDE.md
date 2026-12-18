@@ -126,6 +126,9 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - **Tudo no hook:** `hooks/buddy-guard.js` detecta sozinho (CPF, cartão, e-mail, telefone), sem rede e sem o app aberto.
   Achou: stderr com o tipo (nunca o valor), `POST /event` com `PromptBlocked` e código 2. O widget só anima.
 - **Na dúvida, bloqueia:** entrada estranha ou erro saem com 2. Só o timeout do Claude Code (10 s) deixa o prompt passar.
+- **Padrão:** ligado, com todos os tipos (`DEFAULT_GUARD`, `DEFAULT_KINDS` no hook). Na abertura, `ensureGuardIn` só
+  instala se o `node` estiver no PATH. A tela recebe a situação conta por conta (`guardAccounts`) e avisa em destaque a
+  conta sem o filtro e o filtro sem tipo nenhum.
 - **Os tipos ligados e o idioma** ficam em `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido a cada
   prompt. Mudar um tipo não regrava o `settings.json` das contas.
 - **Registro à parte da integração:** `mergeGuard`/`removeGuard`/`guardCommands` em `scripts/hooks.mjs` reconhecem

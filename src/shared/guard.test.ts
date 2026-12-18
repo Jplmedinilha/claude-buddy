@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_GUARD, parseGuard } from './guard'
+import { DEFAULT_GUARD, GUARD_KINDS, guardMissing, parseGuard } from './guard'
 
 describe('parseGuard', () => {
   it('aceita a preferência inteira e põe os tipos na ordem da tela', () => {
@@ -15,7 +15,15 @@ describe('parseGuard', () => {
     expect(parseGuard({ enabled: 'sim', kinds: [] })).toBeNull()
     expect(parseGuard({ enabled: true })).toBeNull()
   })
-  it('começa desligado, com CPF e cartão', () => {
-    expect(DEFAULT_GUARD).toEqual({ enabled: false, kinds: ['cpf', 'card'] })
+  it('guardMissing: com o filtro ligado, as contas sem ele; desligado, nenhuma', () => {
+    const list = [
+      { dir: 'C:/a/.claude', label: '.claude', installed: true },
+      { dir: 'C:/a/.claude-x', label: '.claude-x', installed: false }
+    ]
+    expect(guardMissing(true, list).map((a) => a.label)).toEqual(['.claude-x'])
+    expect(guardMissing(false, list)).toEqual([])
+  })
+  it('começa ligado, procurando todos os tipos', () => {
+    expect(DEFAULT_GUARD).toEqual({ enabled: true, kinds: [...GUARD_KINDS] })
   })
 })

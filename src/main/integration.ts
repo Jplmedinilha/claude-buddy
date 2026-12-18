@@ -19,7 +19,7 @@ import {
   upgradeHooks
 } from '../../scripts/hooks.mjs'
 import { sameDir, type Account } from '../shared/accounts'
-import type { GuardKind } from '../shared/guard'
+import type { GuardAccount, GuardKind } from '../shared/guard'
 import type { Lang } from '../shared/i18n'
 
 type Result = { changed: boolean; backup: string | null }
@@ -115,6 +115,10 @@ export const integrationState = (accounts: readonly Account[]): 'all' | 'some' |
 
 /** O filtro de dados pessoais está em todas as contas, em algumas ou em nenhuma. Sem contas, "nenhuma". */
 export const guardState = (accounts: readonly Account[]): 'all' | 'some' | 'none' => stateOf(accounts, isGuardInstalled)
+
+/** Cada conta e se o filtro está nela de fato (uma conta com o `settings.json` inválido fica de fora). */
+export const guardByAccount = (accounts: readonly Account[]): GuardAccount[] =>
+  accounts.map((acc) => ({ dir: acc.dir, label: acc.label, installed: isGuardInstalled(settingsPath(acc.dir), acc.dir) }))
 
 function refreshCopy(file: string, source: string): void {
   try {

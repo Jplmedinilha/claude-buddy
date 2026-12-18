@@ -97,7 +97,8 @@ describe('detect: tipos ligados', () => {
   const text = `cpf ${formatCpf(VALID_CPF)}, cartão 4111 1111 1111 1111, ana@empresa.com, (11) 98765-4321`
   it('só procura os tipos pedidos, na ordem de KINDS', () => {
     expect(detect(text, ALL)).toEqual(['cpf', 'card', 'email', 'phone'])
-    expect(detect(text, DEFAULT_KINDS)).toEqual(['cpf', 'card'])
+    expect(detect(text, DEFAULT_KINDS)).toEqual(['cpf', 'card', 'email', 'phone'])
+    expect(detect(text, ['cpf', 'card'])).toEqual(['cpf', 'card'])
     expect(detect(text, ['email'])).toEqual(['email'])
     expect(detect(text, [])).toEqual([])
   })
@@ -143,7 +144,8 @@ const tempDir = () => {
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 describe('readConfig', () => {
-  it('sem arquivo ou com arquivo inválido: CPF e cartão, em português', () => {
+  it('sem arquivo ou com arquivo inválido: todos os tipos, em português', () => {
+    expect(DEFAULT_KINDS).toEqual(KINDS)
     const d = tempDir()
     expect(readConfig(join(d, 'nao-existe.json'))).toEqual({ kinds: DEFAULT_KINDS, lang: 'pt' })
     writeFileSync(join(d, 'ruim.json'), '{ quebrado')

@@ -8,12 +8,26 @@ export type GuardKind = (typeof GUARD_KINDS)[number]
 export interface GuardPrefs {
   /** O hook está no `settings.json` de todas as contas. */
   enabled: boolean
-  /** O que ele procura. E-mail e telefone aparecem em todo código (autor, dados de teste): só com o usuário ligando. */
+  /** O que ele procura. */
   kinds: GuardKind[]
 }
 
-/** Desligado: barrar prompts muda o Claude Code, e isso é decisão de quem usa. */
-export const DEFAULT_GUARD: GuardPrefs = { enabled: false, kinds: ['cpf', 'card'] }
+/**
+ * Ligado, procurando tudo: na dúvida, o dado não sai do computador. Quem esbarra em falso positivo (e-mail e telefone em
+ * código, dados de teste) desliga o tipo na tela. Vale só para quem nunca salvou a preferência.
+ */
+export const DEFAULT_GUARD: GuardPrefs = { enabled: true, kinds: [...GUARD_KINDS] }
+
+/** Uma conta do Claude Code e se o filtro está no `settings.json` dela, com a pasta dela no comando. */
+export interface GuardAccount {
+  dir: string
+  label: string
+  installed: boolean
+}
+
+/** As contas sem o filtro, com ele ligado. Desligado, nenhuma conta "falta". */
+export const guardMissing = (enabled: boolean, accounts: readonly GuardAccount[]): GuardAccount[] =>
+  enabled ? accounts.filter((a) => !a.installed) : []
 
 /** Confere a preferência inteira. Tipo desconhecido ou repetido é descartado; a ordem é sempre a de `GUARD_KINDS`. */
 export function parseGuard(v: unknown): GuardPrefs | null {

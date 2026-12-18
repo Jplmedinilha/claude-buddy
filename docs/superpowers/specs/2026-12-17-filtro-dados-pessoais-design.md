@@ -14,7 +14,7 @@ O bonequinho da sessão reage: põe uma folha numa fragmentadora de papel, as ti
   - Cartão de crédito: de 13 a 19 dígitos, com espaço ou hífen opcional, Luhn e prefixo de bandeira conhecida.
   - E-mail. Domínios de exemplo (`example.com`, `.org`, `.net`, `.test`, `.invalid`, `localhost`) não contam.
   - Telefone brasileiro formatado: `+55 …`, `(11) …`, `11 98765-4321` ou `98765-4321`.
-  - Padrão: CPF e cartão ligados. E-mail e telefone aparecem em todo código (autor do `package.json`, `git config`,
+  - Padrão (na 0.6.0; veja "Depois da 0.6.0"): CPF e cartão ligados. E-mail e telefone aparecem em todo código (autor do `package.json`, `git config`,
     dados de teste) e ficam desligados até o usuário ligar.
 - **Tela de configurações:** na seção "Segurança" (desde a 0.6.1; na 0.6.0 ficava em "Claude Code"), o item "Filtro de dados pessoais" (desligado por padrão) e, com ele
   ligado, um interruptor por tipo de dado.
@@ -112,3 +112,16 @@ O bonequinho da sessão reage: põe uma folha numa fragmentadora de papel, as ti
   stderr aparece igual ao terminal.
 - **Falso positivo de CPF:** um número qualquer de 11 dígitos passa nos dígitos verificadores 1 vez em 100. Um telefone
   com DDD sem formatação (`11987654321`) pode ser barrado como CPF. Aceitamos: é raro, e a mensagem explica o motivo.
+
+## Depois da 0.6.0
+
+### 0.6.4: avisos e padrão
+- **Padrão:** ligado, com todos os tipos (`DEFAULT_GUARD`; `DEFAULT_KINDS = KINDS` no hook). Vale só para quem nunca
+  salvou a preferência. Na primeira abertura, `ensureGuardIn` instala o filtro em todas as contas, mas só se o `node`
+  estiver no PATH (`hasNode`, conferido só quando falta instalar em alguma conta): sem ele, o hook daria erro a cada prompt.
+- **Conta sem o filtro:** `SettingsView.guardAccounts` (`guardByAccount`) diz, conta por conta, se o filtro está nela.
+  Com ele ligado, as que faltam (`guardMissing`) aparecem num aviso em destaque, com o nome. Antes o aviso ia no fim do
+  texto cinza e passava despercebido.
+- **Nenhum tipo marcado:** aviso em destaque. O filtro continua "ligado" (a escolha dos tipos fica guardada).
+- **Textos:** a explicação do filtro ficou em duas frases; cada tipo tem a sua (`guardKindHints`), o que também ajuda a
+  busca da tela.

@@ -11,7 +11,8 @@ const http = require('node:http')
 const path = require('node:path')
 
 const KINDS = ['cpf', 'card', 'email', 'phone']
-const DEFAULT_KINDS = ['cpf', 'card']
+/** Sem configuração (ou com uma inválida), procura tudo: na dúvida, o dado não sai do computador. */
+const DEFAULT_KINDS = KINDS
 const PORT = Number(process.env.BUDDY_PORT) || 4747
 const NOTIFY_TIMEOUT_MS = 500
 /** Rede de segurança: entrada que não termina (ou aviso pendurado) não pode segurar o prompt até o timeout do Claude Code. */
@@ -123,7 +124,7 @@ function failMessage(lang) {
 
 // ---------- configuração ----------
 
-/** Os tipos ligados e o idioma, gravados pelo widget. Ausente ou inválido: CPF e cartão, em português. */
+/** Os tipos ligados e o idioma, gravados pelo widget. Ausente ou inválido: todos os tipos, em português. */
 function readConfig(file) {
   try {
     const c = JSON.parse(fs.readFileSync(file, 'utf8'))

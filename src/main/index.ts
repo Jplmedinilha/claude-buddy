@@ -33,7 +33,9 @@ import {
 } from './tray'
 import { createSettingsWindow, settingsBackground } from './settingsWindow'
 import {
+  guardByAccount,
   guardState,
+  hasNode,
   installEverywhere,
   installGuardEverywhere,
   integrationState,
@@ -286,6 +288,12 @@ if (!app.requestSingleInstanceLock()) {
      */
     const ensureGuardIn = (list: readonly Account[]): void => {
       if (!settings.guard.enabled || list.length === 0) return
+      // O filtro vem ligado na primeira instalação: sem o Node, o hook só daria erro a cada prompt. Confere o Node só
+      // quando falta instalar em alguma conta (abrir o `node` leva até 1 s em máquina com antivírus corporativo).
+      if (guardState(list) !== 'all' && !hasNode()) {
+        console.warn('[filtro] sem o Node no PATH: o filtro não foi instalado')
+        return
+      }
       for (const f of installGuardEverywhere(list, guardFile()).failed) console.warn('[filtro] falha ao instalar em', f.label)
     }
     const writeGuard = (): void => {
@@ -539,7 +547,7 @@ if (!app.requestSingleInstanceLock()) {
         account: active?.dir ?? null,
         integration: accounts.length > 0 ? integrationState(accounts) : 'none',
         guard: settings.guard,
-        guardInstalled: accounts.length > 0 ? guardState(accounts) : 'none',
+        guardAccounts: guardByAccount(accounts),
         workday: settings.workday,
         life: settings.life,
         taskbar: settings.taskbar,

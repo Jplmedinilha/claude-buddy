@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { matchesSearch } from '../../../shared/search'
 import type { BuddyLife } from '../../../shared/life'
-import { GUARD_KINDS, type GuardKind } from '../../../shared/guard'
+import { GUARD_KINDS, guardMissing, type GuardKind } from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
 import {
   formatMinute,
@@ -318,30 +318,43 @@ function WorkdaySection({ view, t }: Readonly<{ view: SettingsView; t: Strings }
   )
 }
 
-/** O filtro de dados pessoais e, com ele ligado, um interruptor por tipo de dado. */
+/**
+ * O filtro de dados pessoais e, com ele ligado, um interruptor por tipo de dado. Conta sem o filtro e filtro sem tipo
+ * nenhum viram avisos em destaque: nos dois casos ele parece ligado, mas um prompt com dado pessoal passaria.
+ */
 function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
   const { guard } = view
-  const failed = guard.enabled && view.guardInstalled !== 'all' ? ` ${t.guardSome}` : ''
+  const missing = guardMissing(guard.enabled, view.guardAccounts)
   const kind = (k: GuardKind, on: boolean): GuardKind[] => GUARD_KINDS.filter((x) => (x === k ? on : guard.kinds.includes(x)))
   return (
     <>
       <Toggle
         label={t.guard}
-        hint={`${t.guardHint} ${t.guardDefaults}${failed}`}
+        hint={t.guardHint}
         checked={guard.enabled}
         onChange={(enabled) => set({ key: 'guard', value: { ...guard, enabled } })}
       />
+      {missing.length > 0 ? (
+        <p className="note note--warn" role="alert">
+          ⚠ {t.guardMissing(missing.map((a) => a.label).join(', '))}
+        </p>
+      ) : null}
       {guard.enabled
         ? GUARD_KINDS.map((k) => (
             <Toggle
               key={k}
               label={t.guardKinds[k]}
-              hint={k === 'email' || k === 'phone' ? t.guardKindsHint : undefined}
+              hint={t.guardKindHints[k]}
               checked={guard.kinds.includes(k)}
               onChange={(on) => set({ key: 'guard', value: { ...guard, kinds: kind(k, on) } })}
             />
           ))
         : null}
+      {guard.enabled && guard.kinds.length === 0 ? (
+        <p className="note note--warn" role="alert">
+          ⚠ {t.guardNoKinds}
+        </p>
+      ) : null}
     </>
   )
 }

@@ -5,7 +5,7 @@ import type { UpdateState } from './update'
 import { parseLife, type BuddyLife } from './life'
 import { parseWorkday, type Workday } from './workday'
 import type { DisplayChoice } from './taskbar'
-import { parseGuard, type GuardPrefs } from './guard'
+import { parseGuard, type GuardAccount, type GuardPrefs } from './guard'
 
 export const THEMES = ['system', 'dark', 'light'] as const
 /** `system` segue o tema do Windows. */
@@ -143,8 +143,8 @@ export interface SettingsView {
   account: string | null
   integration: 'all' | 'some' | 'none'
   guard: GuardPrefs
-  /** Em quantas contas o filtro está instalado de fato (uma conta com o `settings.json` inválido fica de fora). */
-  guardInstalled: 'all' | 'some' | 'none'
+  /** Cada conta e se o filtro está nela de fato (uma conta com o `settings.json` inválido fica de fora). */
+  guardAccounts: GuardAccount[]
   workday: Workday
   life: BuddyLife
   /** O widget está na faixa da barra de tarefas: lá não há fogos ("Ver o show" mostra só a comemoração). */
