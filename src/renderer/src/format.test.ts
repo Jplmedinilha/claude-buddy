@@ -94,10 +94,12 @@ describe('usageNotice', () => {
     expect(usageNotice(snap(status, at(16, 14, 32)), now)).toEqual({ kind: 'note', text })
   })
 
-  it('erro de rede só vira nota depois de 2 consultas sem sucesso', () => {
+  it('erro de rede ou pausa pedida só viram nota com números de mais de 10 min', () => {
     const t = now - STALE_AFTER_MS
+    expect(STALE_AFTER_MS).toBe(10 * 60_000)
     expect(usageNotice(snap('error', t + 1), now)).toBeNull()
-    expect(usageNotice(snap('error', t), now)).toEqual({ kind: 'note', text: 'Desatualizado · atualizado às 14:37' })
+    expect(usageNotice(snap('limited', t + 1), now)).toBeNull()
+    expect(usageNotice(snap('error', t), now)).toEqual({ kind: 'note', text: 'Desatualizado · atualizado às 14:30' })
   })
 
   it('erro com motivo: o motivo vai junto, nos dois idiomas', () => {
@@ -109,7 +111,7 @@ describe('usageNotice', () => {
     })
     expect(usageNotice({ ...snap('error', now - STALE_AFTER_MS), failure: 'HTTP 503' }, now, 'en')).toEqual({
       kind: 'note',
-      text: 'Out of date · updated at 14:37 (reason: HTTP 503)'
+      text: 'Out of date · updated at 14:30 (reason: HTTP 503)'
     })
   })
 

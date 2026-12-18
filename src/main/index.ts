@@ -77,6 +77,10 @@ let crew: CrewMember[] = [{ slot: 0, state: 'idle' }]
 const sessions = new SessionTracker()
 /** Confere de tempos em tempos as sessões paradas (3 min sem eventos → idle; 30 min → o boneco vai embora). */
 const STALE_CHECK_MS = 15_000
+/** De quanto em quanto tempo o vigia confere se a consulta do uso atrasou. */
+const USAGE_WATCH_MS = 60_000
+/** Depois de suspender ou bloquear a tela, a rede leva uns segundos para voltar. */
+const RESUME_WAIT_MS = 10_000
 const music = new MusicTracker()
 let musicSent: MusicState = music.state(0)
 let graceTimer: ReturnType<typeof setTimeout> | undefined
@@ -316,8 +320,12 @@ if (!app.requestSingleInstanceLock()) {
     startPoller()
     setInterval(syncAccounts, ACCOUNTS_CHECK_MS).unref()
 
-    // Depois de suspender, o timer pode estar atrasado: consulta logo ao voltar.
-    powerMonitor.on('resume', () => poller?.refresh())
+    // O vigia: a consulta combinada não pode se perder. Depois de suspender (ou desbloquear a tela), o timer pode ter
+    // atrasado; espera a rede voltar antes de conferir.
+    setInterval(() => poller?.check(), USAGE_WATCH_MS).unref()
+    const checkSoon = (): void => void setTimeout(() => poller?.check(), RESUME_WAIT_MS)
+    powerMonitor.on('resume', checkSoon)
+    powerMonitor.on('unlock-screen', checkSoon)
     app.on('before-quit', () => poller?.stop())
     let watcher: { stop(): void } | null = null
     let watching: WatchFlags = { music: false, meeting: false, fullscreen: false }
@@ -683,6 +691,8 @@ if (!app.requestSingleInstanceLock()) {
     const events = startEventServer((e) => {
       // Cada conta manda os próprios eventos: os bonecos seguem só a conta escolhida.
       if (!isFromAccount(e.config_dir, active?.dir ?? DEFAULT_DIR, DEFAULT_DIR)) return
+      // O Claude Code está em uso: o uso está mudando, e a próxima consulta vem mais cedo.
+      poller?.nudge()
       sessions.apply(e, Date.now())
       setCrew(sessions.crew(Date.now()))
       // A fragmentadora acaba sozinha (o Claude Code não manda nada depois de um prompt barrado): sem esperar a conferida

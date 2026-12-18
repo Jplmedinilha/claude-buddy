@@ -30,7 +30,7 @@ O **main é a fonte da verdade**. O renderer só desenha o que recebe por IPC.
 ```
 Claude Code ─hook─▶ hooks/buddy-hook.js ─POST 127.0.0.1:4747/event─▶ main (events.ts)
                                                                        │ SessionTracker → CrewMember[]
-api.anthropic.com/api/oauth/usage ◀─a cada 90 s─ main (usage.ts)       │ UsageSnapshot
+api.anthropic.com/api/oauth/usage ◀─2 a 5 min─── main (usage.ts)       │ UsageSnapshot
 PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     │ MusicState, MeetingState (+ esconde a faixa)
                                                                        ▼
                                               preload (window.buddy) ─▶ renderer (React + canvas)
@@ -109,6 +109,12 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - Cada pasta de configuração (`~/.claude`, `~/.claude-*` com `.credentials.json`, mais as de `extraAccounts`) é uma conta. As regras puras ficam em `shared/accounts.ts`, e a leitura do disco em `main/accounts.ts`.
 - **Uma conta ativa por vez.** Trocar para o poller, manda `loading` e cria outro, e zera o `SessionTracker`. O poller descarta a resposta que chega depois do `stop()`.
 - **Memória por conta (`PollMemory`, em `main/usage.ts`):** o último snapshot, as falhas, a próxima consulta e a pausa do 429. Voltar a uma conta mostra os números dela na hora e não consulta antes da hora combinada. O endpoint de uso responde 429 depois de poucas consultas seguidas (`retry-after` de minutos): sem essa memória, trocar de conta várias vezes deixava o widget em "Sem conexão". O 429 vira o status `limited` ("Muitas consultas"), e o "Atualizar agora" respeita a pausa.
+- **Ritmo das consultas (`createUsagePoller`):** a cada 2 min (`POLL_MS`) com evento do Claude Code nos últimos 10 min,
+  5 min (`IDLE_POLL_MS`) parado. Cada evento da conta ativa chama `nudge()`, que adianta a próxima consulta (15 s depois
+  do evento), nunca para antes de `POLL_MS` depois da última, da pausa do 429 ou da espera de um erro. O 429 espera o
+  `retry-after` como veio (`limitedMs`). Um vigia (`check()`, a cada 60 s e ao voltar da suspensão ou do bloqueio da tela)
+  consulta se a consulta combinada atrasou. O `poll` usa `try/finally`: exceção nenhuma para o ciclo. O card só diz
+  "Desatualizado" com números de mais de 10 min (`STALE_AFTER_MS`).
 - **O nome vai grudado nos números:** `UsageSnapshot.account` sai do mesmo `onSnapshot` do poller daquela conta, então o card nunca mostra os números de uma conta com o nome de outra. Com uma conta só, o campo não vai.
 - **Filtro por conta:** cada `settings.json` recebe o comando do hook com a pasta da conta (`node "<hook>" "<pasta>"`), e o hook a repassa em `config_dir`. O main ignora eventos de outra conta (`isFromAccount`). Evento sem `config_dir` (hook antigo) conta como `~/.claude`. Caminhos comparam com `sameDir`: sem diferença de maiúsculas, `\` igual a `/`, sem barra no fim.
 - **Bandeja montada a cada abertura** (`popUpContextMenu` no clique direito): a lista de contas e o estado da integração sempre atuais. A integração só conta como instalada numa conta se o comando leva a pasta dela (`commandDir`).

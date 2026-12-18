@@ -8,7 +8,12 @@ import {
   createRoutedFetch,
   createUsagePoller,
   fetchUsage,
+  IDLE_POLL_MS,
+  LATE_MS,
+  LIMITED_MS,
+  limitedMs,
   MAX_BACKOFF_MS,
+  NUDGE_DELAY_MS,
   parseUsage,
   POLL_MS,
   readToken,
@@ -164,11 +169,23 @@ describe('createRoutedFetch', () => {
 })
 
 describe('backoffMs', () => {
-  it('dobra a partir de 90 s, até 15 min', () => {
+  it('dobra a partir de 2 min, até 15 min', () => {
     expect(backoffMs(0)).toBe(POLL_MS)
-    expect(backoffMs(1)).toBe(180_000)
-    expect(backoffMs(2)).toBe(360_000)
-    expect(backoffMs(10)).toBe(MAX_BACKOFF_MS)
+    expect(backoffMs(1)).toBe(240_000)
+    expect(backoffMs(2)).toBe(480_000)
+    expect(backoffMs(3)).toBe(MAX_BACKOFF_MS)
+  })
+})
+
+describe('limitedMs', () => {
+  it('respeita o Retry-After como veio, sem somar a espera dos erros', () => {
+    expect(limitedMs(4, 60_000)).toBe(60_000)
+  })
+  it('sem Retry-After (ou com 0): 5 min, dobrando a cada 429 seguido, até 15 min', () => {
+    expect(limitedMs(1)).toBe(LIMITED_MS)
+    expect(limitedMs(1, 0)).toBe(LIMITED_MS)
+    expect(limitedMs(2)).toBe(2 * LIMITED_MS)
+    expect(limitedMs(5)).toBe(MAX_BACKOFF_MS)
   })
 })
 
@@ -186,13 +203,87 @@ describe('createUsagePoller', () => {
     return { snaps, fetchUsage, poller }
   }
 
-  it('consulta já ao iniciar e depois a cada 90 s', async () => {
+  it('consulta já ao iniciar e, sem o Claude Code em uso, a cada 5 min', async () => {
     const { snaps, fetchUsage, poller } = setup([])
     await vi.advanceTimersByTimeAsync(0)
     expect(snaps.at(-1)).toMatchObject({ status: 'ok', updatedAt: 1_000, fiveHour: { utilization: 37 } })
-    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 1)
+    expect(fetchUsage).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
     expect(fetchUsage).toHaveBeenCalledTimes(2)
     poller.stop()
+  })
+
+  describe('eventos do Claude Code (nudge)', () => {
+    it('adiantam a próxima consulta, sem passar de uma a cada 2 min, e o ritmo fica de 2 min', async () => {
+      const { fetchUsage, poller } = setup([])
+      await vi.advanceTimersByTimeAsync(60_000)
+      poller.nudge()
+      // A última consulta foi em 1 s: a próxima fica para 2 min depois dela, não 15 s depois do evento.
+      await vi.advanceTimersByTimeAsync(POLL_MS - 60_000 - 1)
+      expect(fetchUsage).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      expect(fetchUsage).toHaveBeenCalledTimes(3)
+      poller.stop()
+    })
+
+    it('depois de um tempo parado, consultam 15 s depois do evento', async () => {
+      const { fetchUsage, poller } = setup([])
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+      poller.nudge()
+      await vi.advanceTimersByTimeAsync(NUDGE_DELAY_MS - 1)
+      expect(fetchUsage).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      poller.stop()
+    })
+
+    it('não furam a pausa do 429 nem a espera de um erro', async () => {
+      const { fetchUsage, poller } = setup([{ kind: 'limited', retryAfterMs: 300_000 }, { kind: 'error' }])
+      await vi.advanceTimersByTimeAsync(0)
+      poller.nudge()
+      await vi.advanceTimersByTimeAsync(299_999)
+      expect(fetchUsage).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      poller.nudge()
+      await vi.advanceTimersByTimeAsync(backoffMs(2) - 1)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      poller.stop()
+    })
+  })
+
+  it('o vigia consulta quando a consulta combinada atrasou (timer perdido ao suspender), e no horário não faz nada', async () => {
+    const { fetchUsage, poller } = setup([])
+    await vi.advanceTimersByTimeAsync(0)
+    poller.check()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchUsage).toHaveBeenCalledTimes(1)
+    // O relógio andou sem o timer disparar, como depois de o Windows suspender.
+    vi.setSystemTime(Date.now() + IDLE_POLL_MS + LATE_MS + 1)
+    poller.check()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    poller.stop()
+  })
+
+  it('uma exceção ao mostrar o resultado não para o ciclo de consultas', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchUsage = vi.fn(async (_t: string) => ({ kind: 'ok', usage: parseUsage(API) }) as FetchResult)
+    const poller = createUsagePoller({
+      onSnapshot: () => {
+        throw new Error('card quebrado')
+      },
+      readToken: () => 'tok',
+      fetchUsage
+    })
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    poller.stop()
+    vi.restoreAllMocks()
   })
 
   it('sem token: avisa e tenta de novo no ritmo normal, sem chamar a API', async () => {
@@ -206,7 +297,7 @@ describe('createUsagePoller', () => {
   it('erro mantém os últimos dados e espera cada vez mais', async () => {
     const { snaps, fetchUsage, poller } = setup([ok, { kind: 'error' }, { kind: 'error' }])
     await vi.advanceTimersByTimeAsync(0)
-    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
     expect(snaps.at(-1)).toMatchObject({ status: 'error', updatedAt: 1_000, fiveHour: { utilization: 37 } })
     await vi.advanceTimersByTimeAsync(backoffMs(1))
     expect(fetchUsage).toHaveBeenCalledTimes(3)
@@ -232,7 +323,7 @@ describe('createUsagePoller', () => {
     const { snaps, poller } = setup([{ kind: 'auth' }])
     await vi.advanceTimersByTimeAsync(0)
     expect(snaps.at(-1)?.status).toBe('auth')
-    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
     expect(snaps.at(-1)?.status).toBe('ok')
     poller.stop()
   })
@@ -244,7 +335,7 @@ describe('createUsagePoller', () => {
     poller.refresh()
     await vi.advanceTimersByTimeAsync(0)
     expect(fetchUsage).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(POLL_MS - 1)
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 1)
     expect(fetchUsage).toHaveBeenCalledTimes(2)
     poller.stop()
   })
@@ -290,7 +381,7 @@ describe('createUsagePoller', () => {
       const snaps: UsageSnapshot[] = []
       const again = createUsagePoller({ onSnapshot: (s) => snaps.push(s), readToken: () => 'tok', fetchUsage, memory })
       expect(snaps[0]).toMatchObject({ status: 'ok', updatedAt: 1_000 })
-      await vi.advanceTimersByTimeAsync(POLL_MS - 30_000 - 1)
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 30_000 - 1)
       expect(fetchUsage).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(1)
       expect(fetchUsage).toHaveBeenCalledTimes(2)
@@ -330,7 +421,7 @@ describe('createUsagePoller', () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(snaps).toEqual([])
       expect(memory.snap).toMatchObject({ status: 'ok', updatedAt: 5_000 })
-      expect(memory.nextAt).toBe(5_000 + POLL_MS)
+      expect(memory.nextAt).toBe(5_000 + IDLE_POLL_MS)
     })
   })
 

@@ -4,8 +4,21 @@ import { join } from 'node:path'
 import type { UsageSnapshot, UsageWindow } from '../shared/types'
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
-export const POLL_MS = 90_000
+/**
+ * O uso só muda quando alguém usa o Claude. Com o Claude Code em uso (evento dos hooks há menos de `ACTIVE_WINDOW_MS`),
+ * consulta a cada 2 min; parado, a cada 5 min (pega o uso do claude.ai e de outros computadores). O endpoint responde 429
+ * depois de poucas consultas seguidas no mesmo token: consultar a cada 90 s, parado ou não, deixava o card desatualizado.
+ */
+export const POLL_MS = 120_000
+export const IDLE_POLL_MS = 5 * 60_000
+export const ACTIVE_WINDOW_MS = 10 * 60_000
+/** Um evento depois de um tempo parado: consulta logo, mas espera o turno andar um pouco. */
+export const NUDGE_DELAY_MS = 15_000
+/** 429 sem `retry-after` (ou com 0): a pausa que o servidor costuma pedir. */
+export const LIMITED_MS = 5 * 60_000
 export const MAX_BACKOFF_MS = 15 * 60_000
+/** O vigia só consulta se a consulta combinada atrasou mais que isso (timer perdido ao suspender, por exemplo). */
+export const LATE_MS = 30_000
 const TIMEOUT_MS = 15_000
 
 /** O login de uma conta do Claude Code (por padrão, `~/.claude`). */
@@ -121,8 +134,15 @@ export function createRoutedFetch(
   }
 }
 
-/** Espera depois de `failures` erros seguidos: 90 s, 180 s, 360 s… até 15 min. */
+/** Espera depois de `failures` erros seguidos: 4 min, 8 min… até 15 min. */
 export const backoffMs = (failures: number): number => Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** failures)
+
+/**
+ * Espera depois de um 429. O `retry-after` do servidor vale como veio (sem somar a espera dos erros: ela só crescia e o
+ * card ficava muito tempo desatualizado). Sem ele, 5 min, dobrando a cada 429 seguido, até 15 min.
+ */
+export const limitedMs = (failures: number, retryAfterMs?: number): number =>
+  retryAfterMs && retryAfterMs > 0 ? retryAfterMs : Math.min(MAX_BACKOFF_MS, LIMITED_MS * 2 ** Math.max(0, failures - 1))
 
 /**
  * O que o poller de uma conta deixa para o próximo poller da mesma conta. Trocar de conta e voltar não pode consultar de
@@ -137,6 +157,8 @@ export interface PollMemory {
   nextAt: number
   /** Epoch ms até quando o servidor pediu pausa (429): nem o "Atualizar agora" consulta antes disso. */
   blockedUntil: number
+  /** Epoch ms da última consulta à API: os eventos não adiantam a próxima para antes de `POLL_MS` depois dela. */
+  lastRequestAt: number
 }
 
 /** A memória de uma conta que nunca foi consultada. */
@@ -144,7 +166,8 @@ export const freshMemory = (): PollMemory => ({
   snap: { status: 'loading', fiveHour: null, sevenDay: null, updatedAt: null },
   failures: 0,
   nextAt: 0,
-  blockedUntil: 0
+  blockedUntil: 0,
+  lastRequestAt: 0
 })
 
 /** O motivo de uma falha só vale para ela: qualquer resultado novo o apaga. */
@@ -163,10 +186,11 @@ interface PollerDeps {
 }
 
 /**
- * Consulta o uso agora (ou quando a memória da conta mandar) e depois a cada 90 s. Erro de rede/servidor: mantém os
- * últimos dados e espera cada vez mais. 429: respeita a pausa pedida, também no "Atualizar agora". Sem token ou 401:
- * avisa e segue no ritmo normal, porque o Claude Code pode renovar o login a qualquer momento e o arquivo é relido a
- * cada consulta.
+ * Consulta o uso agora (ou quando a memória da conta mandar) e depois a cada 2 min com o Claude Code em uso, ou 5 min
+ * parado. Cada evento dos hooks (`nudge`) adianta a próxima consulta, sem passar de uma a cada `POLL_MS`. Erro de
+ * rede/servidor: mantém os últimos dados e espera cada vez mais. 429: espera o que o servidor pediu, também no "Atualizar
+ * agora". Sem token ou 401: avisa e segue no ritmo normal, porque o Claude Code pode renovar o login a qualquer momento e
+ * o arquivo é relido a cada consulta.
  */
 export function createUsagePoller({
   onSnapshot,
@@ -178,6 +202,8 @@ export function createUsagePoller({
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
   let stopped = false
+  /** Epoch ms do último evento do Claude Code desta conta. */
+  let activeAt = -Infinity
 
   // Parado (trocou de conta), o resultado ainda vai para a memória da conta, mas não para o card.
   const emit = (next: UsageSnapshot): void => {
@@ -189,31 +215,42 @@ export function createUsagePoller({
     m.nextAt = now() + delay
     if (!stopped) timer = setTimeout(() => void poll(), delay)
   }
+  const steady = (): number => (now() - activeAt < ACTIVE_WINDOW_MS ? POLL_MS : IDLE_POLL_MS)
 
   async function poll(): Promise<void> {
     if (running || stopped) return
     running = true
     clearTimeout(timer)
-    let delay = POLL_MS
-    const token = read()
-    if (!token) emit({ ...withoutFailure(m.snap), status: 'no-token' })
-    else {
-      const r = await get(token)
-      if (r.kind === 'ok') {
-        m.failures = 0
-        emit({ status: 'ok', ...r.usage, updatedAt: now() })
-      } else if (r.kind === 'auth') {
-        emit({ ...withoutFailure(m.snap), status: 'auth' })
-      } else {
-        m.failures++
-        delay = Math.max(backoffMs(m.failures), r.retryAfterMs ?? 0)
-        if (r.kind === 'limited') m.blockedUntil = now() + delay
-        const last = withoutFailure(m.snap)
-        emit(r.kind === 'error' && r.detail ? { ...last, status: 'error', failure: r.detail } : { ...last, status: r.kind })
+    let delay = steady()
+    // Nada aqui pode deixar o ciclo parado: uma exceção (no card, na notificação) só perderia esta consulta.
+    try {
+      const token = read()
+      if (!token) emit({ ...withoutFailure(m.snap), status: 'no-token' })
+      else {
+        m.lastRequestAt = now()
+        const r = await get(token)
+        if (r.kind === 'ok') {
+          m.failures = 0
+          emit({ status: 'ok', ...r.usage, updatedAt: now() })
+        } else if (r.kind === 'auth') {
+          m.failures = 0
+          emit({ ...withoutFailure(m.snap), status: 'auth' })
+        } else {
+          m.failures++
+          if (r.kind === 'limited') {
+            delay = limitedMs(m.failures, r.retryAfterMs)
+            m.blockedUntil = now() + delay
+          } else delay = Math.max(backoffMs(m.failures), r.retryAfterMs ?? 0)
+          const last = withoutFailure(m.snap)
+          emit(r.kind === 'error' && r.detail ? { ...last, status: 'error', failure: r.detail } : { ...last, status: r.kind })
+        }
       }
+    } catch (err) {
+      console.warn('[uso] falha ao tratar a consulta:', err instanceof Error ? err.message : String(err))
+    } finally {
+      running = false
+      schedule(delay)
     }
-    running = false
-    schedule(delay)
   }
 
   // Conta já vista: mostra o que se sabia dela e só consulta quando estava combinado.
@@ -224,6 +261,23 @@ export function createUsagePoller({
   return {
     refresh: (): void => {
       if (now() >= m.blockedUntil) void poll()
+    },
+    /**
+     * O Claude Code desta conta mandou um evento: o uso está mudando. Adianta a próxima consulta para daqui a pouco, mas
+     * nunca para antes de `POLL_MS` depois da última, nem durante a pausa do 429 ou a espera de um erro.
+     */
+    nudge: (): void => {
+      activeAt = now()
+      if (stopped || running || m.failures > 0) return
+      const at = Math.max(now() + NUDGE_DELAY_MS, m.lastRequestAt + POLL_MS, m.blockedUntil)
+      if (at < m.nextAt) schedule(at - now())
+    },
+    /**
+     * O vigia: a consulta combinada atrasou (o timer se perde ao suspender o Windows, por exemplo). Consulta já; no
+     * horário, não faz nada.
+     */
+    check: (): void => {
+      if (!running && now() > m.nextAt + LATE_MS) void poll()
     },
     stop: (): void => {
       stopped = true

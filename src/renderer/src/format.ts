@@ -52,8 +52,11 @@ export function weekNowLabel(fraction: number, lang: Lang = 'pt'): string {
 /** A barra fica vermelha acima do alerta escolhido nas configurações. */
 export const isHigh = (pct: number, alertAt = 80): boolean => pct > alertAt
 
-/** Duas consultas de 90 s sem sucesso: aí os números já podem estar velhos. */
-export const STALE_AFTER_MS = 2 * 90_000
+/**
+ * Números com menos de 10 min ainda valem: o main consulta a cada 2 a 5 min, e um 429 pede uma pausa de minutos. Avisar
+ * antes disso mostrava "Desatualizado" a cada falha passageira.
+ */
+export const STALE_AFTER_MS = 10 * 60_000
 
 export type UsageNotice = { kind: 'replace'; title: string; text: string } | { kind: 'note'; text: string }
 
