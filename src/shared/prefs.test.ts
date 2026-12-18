@@ -17,7 +17,7 @@ describe('parseSetting', () => {
     [{ key: 'integration', value: true }],
     [{ key: 'workday', value: DEFAULT_WORKDAY }],
     [{ key: 'life', value: DEFAULT_LIFE }],
-    [{ key: 'guard', value: { enabled: true, kinds: ['cpf', 'email'], files: false } }]
+    [{ key: 'guard', value: { enabled: true, kinds: ['cpf', 'email', 'health'], files: false, mode: 'strict', redact: false, review: true } }]
   ])('aceita %j', (raw) => {
     expect(parseSetting(raw)).toEqual(raw)
   })
@@ -40,6 +40,7 @@ describe('parseSetting', () => {
     [{ key: 'life', value: { ...DEFAULT_LIFE, beerAt: -1 } }],
     [{ key: 'guard', value: true }],
     [{ key: 'guard', value: { enabled: 1, kinds: [] } }],
+    [{ key: 'guard', value: { enabled: true, kinds: [], mode: 'paranoico' } }],
     [{ key: 'locked', value: 'yes' }],
     [{ key: 'taskbarRight', value: 10 }],
     [{ key: '__proto__', value: true }]

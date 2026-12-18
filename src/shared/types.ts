@@ -3,8 +3,8 @@ import type { BuddyLife } from './life'
 import type { ResolvedTheme, SettingChange, SettingsAction, SettingsView } from './prefs'
 import type { ShowLevel, Workday } from './workday'
 import type { FastClock } from './clock'
-import type { GuardKind } from './guard'
 import type { Away, FlightLook, Grab, Point } from './flight'
+import type { GuardTestResult } from './guard'
 
 export const BUDDY_STATES = [
   'idle',
@@ -189,8 +189,9 @@ export interface BuddyApi {
   /** "Procurar agora": o texto do resultado, para mostrar na própria tela. */
   checkUpdates(): Promise<{ message: string; detail?: string; error: boolean } | null>
   /**
-   * "Testar um texto" do filtro: os tipos de dado que o hook acharia (todos os tipos, ligados ou não). O texto não é
-   * guardado nem logado. `null` = recusado (texto grande demais ou pedido de fora da tela).
+   * "Testar um texto" do filtro: os tipos de dado que o hook acharia (todos os tipos, ligados ou não) e, com os ligados,
+   * a versão mascarada e o código "eu revisei" do bloqueio. O texto não é guardado nem logado. `null` = recusado (texto
+   * grande demais ou pedido de fora da tela).
    */
-  guardTest(text: string): Promise<GuardKind[] | null>
+  guardTest(text: string): Promise<GuardTestResult | null>
 }

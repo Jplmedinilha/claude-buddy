@@ -26,7 +26,8 @@ function listen(handler) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
 }
 
-describe('buddy-hook.js', () => {
+// Cada teste abre o node: com a suíte inteira rodando junto (e o antivírus), isso passa fácil de 5 s.
+describe('buddy-hook.js', { timeout: 30_000 }, () => {
   it('repassa só os campos usados e sai com 0 sem imprimir nada', async () => {
     let received
     const port = await listen((req, res) => {

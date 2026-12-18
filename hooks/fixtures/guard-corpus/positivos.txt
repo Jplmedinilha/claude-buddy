@@ -1,0 +1,62 @@
+# Corpus sintético de avaliação do filtro (nenhum dado real): tipo esperado, TAB, frase. Meta: >= 95% achados no modo
+# "com contexto". Os CPFs são de teste (dígitos gerados); nomes, endereços e números são inventados.
+cpf	Cadastre o cliente com CPF 529.982.247-25 no sistema.
+rg	O RG do candidato é 12.345.678-2, emitido em SP.
+rg	identidade nº 1.234.567-X
+birth	A colaboradora nasceu em 1990: data de nascimento 03/04/1990.
+birth	DN: 1985-11-20
+birth	Ele é natural de Campinas e mora em Sorocaba.
+birth	nascida em 12 de maio de 1978
+address	Entregar na Rua das Flores, 123, apto 45.
+address	Endereço: Av. Paulista 1000 apto 52, São Paulo.
+address	O CEP da rua dele é 01310-100.
+ip	O acesso suspeito veio do IP 200.147.3.10 ontem.
+ip	Bloqueie o endereço 2804:14c:1234:5678::1 no firewall.
+location	A última posição do motorista foi -23.55052, -46.63331.
+cookie	Cookie: JSESSIONID=9F2A7C1B33D4E5F6A7B8
+cookie	Set-Cookie: sid=a8f3k2l9m0q7w6e5; Path=/
+income	O salário do colaborador é R$ 8.500,00 por mês.
+income	salario: R$ 4.200
+income	nome;salario\nJoana;3500
+health	O paciente foi diagnosticado com câncer em março.
+health	Minha esposa está grávida de cinco meses.
+health	A funcionária tem diabetes tipo 2 e usa insulina.
+health	CID F32.1 no atestado
+health	{"nome": "Paulo", "diagnostico": "hipertensão"}
+health	O colaborador apresentou atestado médico de 15 dias.
+health	Ela é autista e precisa de adaptação no posto de trabalho.
+health	Meu pai é soropositivo desde 2010.
+religion	Sou evangélico e não trabalho aos domingos.
+religion	A candidata é católica praticante.
+religion	Religião: espírita
+religion	nome,religiao\nAna,umbanda
+ethnicity	O candidato se autodeclarou pardo no formulário.
+ethnicity	raca_cor: "preta"
+ethnicity	A funcionária é indígena da etnia guarani.
+ethnicity	O aluno, de cor preta segundo a ficha, pediu bolsa.
+politics	O gerente é filiado a partido e militante desde jovem.
+politics	Meu vizinho vota em candidato de esquerda, é petista.
+politics	partido: "PSOL"
+politics	O colaborador é filiado ao PT, segundo o partido.
+union	O funcionário é sindicalizado e paga contribuição sindical.
+union	sindicato: "Metalúrgicos do ABC"
+union	A colaboradora é delegada sindical na fábrica.
+genetic	O paciente fez exame genético e tem mutação no BRCA1.
+genetic	O resultado do teste de paternidade do cliente saiu.
+genetic	O exame de DNA do paciente confirmou a paternidade.
+biometric	A impressão digital do colaborador Pedro Souza foi cadastrada.
+biometric	Salvar o template biométrico do funcionário 4521.
+biometric	biometria: "a8f3...e21"
+sexual	Ela é homossexual e contou ao gestor.
+sexual	O colaborador é bissexual.
+sexual	orientacao_sexual: "gay"
+sexual	O paciente tem IST e começou o tratamento.
+minor	Meu filho de 7 anos está doente.
+minor	A aluna tem 15 anos de idade.
+minor	A criança Ana Paula Souza foi matriculada.
+minor	O dependente é menor de idade.
+minor	nascido em 03/04/2019, filho do titular
+minor	O adolescente Lucas Ferreira faltou à escola.
+name	Encaminhe para Maria Aparecida da Silva, do RH.
+email	Mande para joana.santos@empresa.com.br
+phone	Ligue para (11) 98765-4321.

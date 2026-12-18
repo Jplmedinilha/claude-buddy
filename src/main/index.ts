@@ -35,6 +35,7 @@ import {
 import { createSettingsWindow, settingsBackground } from './settingsWindow'
 import {
   guardByAccount,
+  guardSalt,
   guardState,
   detectWithHook,
   hasNode,
@@ -306,8 +307,11 @@ if (!app.requestSingleInstanceLock()) {
       const r = installGuardEverywhere(list, guardFile(), settings.guard.files)
       for (const f of r.failed) console.warn('[filtro] falha ao instalar em', f.label)
     }
+    /** O sal do código "eu revisei": o que já está em `buddy-guard.json` (ou um novo), mantido enquanto o app roda. */
+    const salt = guardSalt(guardConfigFile())
     const writeGuard = (): void => {
-      if (settings.guard.enabled) writeGuardConfig(guardConfigFile(), settings.guard.kinds, lang(), settings.guard.files)
+      const { enabled, kinds, files, mode, redact, review } = settings.guard
+      if (enabled) writeGuardConfig(guardConfigFile(), { kinds, lang: lang(), files, mode, copy: redact, review, salt })
     }
     const syncAccounts = (): void => {
       const before = accounts
@@ -702,7 +706,8 @@ if (!app.requestSingleInstanceLock()) {
       const text = parseGuardTest(raw)
       if (!fromSettings(e) || text === null) return null
       try {
-        return detectWithHook(text)
+        const { kinds, mode, review } = settings.guard
+        return detectWithHook(text, { kinds, mode, review, salt })
       } catch (err) {
         console.warn('[filtro] falha ao testar o texto:', err instanceof Error ? err.message : String(err))
         return null

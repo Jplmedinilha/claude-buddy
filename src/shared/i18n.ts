@@ -155,27 +155,78 @@ const pt = {
   integrationNone: 'Desligada',
   guard: 'Filtro de dados pessoais',
   guardHint:
-    'Antes de o prompt ir para o Claude, um hook confere o texto digitado. Achou dado pessoal ou segredo: o prompt não ' +
-    'sai do computador e o boneco tritura o papel.',
+    'Antes de o prompt ir para o Claude, um hook confere o texto digitado. Achou dado pessoal, dado sensível ou segredo: ' +
+    'o prompt não sai do computador, o boneco tritura o papel e você recebe uma versão sem os dados para enviar.',
   guardMissing: (accounts: string): string =>
     `O filtro não está nestas contas: ${accounts}. Confira se o settings.json delas é um JSON válido.`,
   guardNoKinds: 'Nenhum tipo de dado marcado: o filtro está ligado, mas não confere o texto dos prompts.',
   guardKinds: {
     cpf: 'CPF',
     cnpj: 'CNPJ',
+    rg: 'RG',
     card: 'Cartão de crédito',
     email: 'E-mail',
     phone: 'Telefone',
-    secret: 'Chaves de API e tokens'
+    name: 'Nome e sobrenome',
+    birth: 'Data e local de nascimento',
+    address: 'Endereço',
+    ip: 'Endereço IP',
+    location: 'Localização',
+    cookie: 'Cookies de sessão',
+    income: 'Renda e pagamentos',
+    secret: 'Chaves de API e tokens',
+    health: 'Saúde',
+    religion: 'Religião',
+    ethnicity: 'Origem racial ou étnica',
+    politics: 'Opinião política',
+    union: 'Filiação sindical',
+    genetic: 'Dado genético',
+    biometric: 'Biometria',
+    sexual: 'Vida sexual',
+    minor: 'Crianças e adolescentes'
   },
   guardKindHints: {
     cpf: 'Só CPF válido, com os dígitos verificadores certos, formatado ou só com números.',
     cnpj: 'Numérico ou alfanumérico, com os dígitos verificadores certos. O alfanumérico só formatado.',
+    rg: 'Só com o rótulo (RG, identidade). O de São Paulo tem o dígito conferido.',
     card: 'Só número que passa na conta do cartão e é de uma bandeira conhecida.',
     email: 'Endereços de exemplo (example.com, .test) não contam. Desligue se barrar demais em código.',
     phone: 'Telefone brasileiro formatado, como (11) 98765-4321. Desligue se barrar demais em código.',
-    secret: 'Chaves privadas, tokens do GitHub, GitLab, Slack e npm, chaves da AWS, Anthropic, OpenAI, Google, Stripe e Azure, e JWT.'
+    name: 'Prenome comum seguido de sobrenome. Desligado no começo: aparece em todo commit e e-mail colado.',
+    birth: 'Data com rótulo (nascido em, DN, data de nascimento) e naturalidade. Data solta não conta.',
+    address: 'Logradouro com nome e número, e CEP perto de rua, bairro ou cidade.',
+    ip: 'Só endereço público: rede interna, localhost e números de versão não contam.',
+    location: 'Par de latitude e longitude com 4 casas decimais ou mais.',
+    cookie: 'Cabeçalho Cookie ou Set-Cookie com valor, e cookies de sessão conhecidos.',
+    income: 'Salário ou renda com valor em reais, e tabela de pagamentos com dados.',
+    secret: 'Chaves privadas, tokens do GitHub, GitLab, Slack e npm, chaves da AWS, Anthropic, OpenAI, Google, Stripe e Azure, e JWT.',
+    health: 'Doenças, diagnósticos, CID, gravidez, deficiência e atestados.',
+    religion: 'Religião ou crença declarada.',
+    ethnicity: 'Raça, cor ou etnia declarada.',
+    politics: 'Partido, voto e militância.',
+    union: 'Sindicalização, contribuição e cargo sindical.',
+    genetic: 'Exames genéticos, DNA e paternidade.',
+    biometric: 'Impressão digital, reconhecimento facial e templates biométricos.',
+    sexual: 'Orientação e vida sexual.',
+    minor: 'Criança, adolescente, menor de idade, idade abaixo de 18 e nascimento há menos de 18 anos.'
   },
+  guardGroupPersonal: 'Dados pessoais',
+  guardGroupSensitive: 'Dados sensíveis (LGPD, art. 5º, II)',
+  guardGroupMinors: 'Crianças e adolescentes (LGPD, art. 14)',
+  guardMode: 'Como achar os dados sensíveis',
+  guardModeHint:
+    'Com contexto: o termo só conta quando fala de uma pessoa (perto de um nome, CPF, "paciente", "é"). Estrito: o ' +
+    'termo basta, e barra também textos que só falam do assunto.',
+  guardModeContext: 'Com contexto (recomendado)',
+  guardModeStrict: 'Estrito',
+  guardRedact: 'Copiar a versão sem os dados',
+  guardRedactHint:
+    'No bloqueio, a versão com os dados trocados por marcadores ([CPF-1]) vai para a área de transferência, fora do ' +
+    'histórico do Windows. Desligado, ela só aparece na mensagem.',
+  guardReview: 'Permitir "Eu revisei"',
+  guardReviewHint:
+    'No bloqueio, mostra um código para reenviar o prompt quando não são dados pessoais. Vale só para aqueles dados e ' +
+    'nunca para chaves e tokens.',
   guardFiles: 'Arquivos sensíveis',
   guardFilesHint:
     'Não deixa o Claude ler .env, chaves privadas e arquivos de credenciais (pelas ferramentas Read e Grep). Cada leitura ' +
@@ -193,9 +244,12 @@ const pt = {
   guardTestOnlyUnticked: (kinds: string): string => `Passaria: achou ${kinds}, mas está desmarcado.`,
   guardTestFilterOff: (kinds: string): string => `Achou ${kinds}, mas o filtro está desligado: passaria.`,
   guardTestError: 'Não deu para testar agora.',
+  guardTestRedacted: 'Versão sem os dados:',
+  guardTestCode: (code: string): string => `Para enviar assim mesmo: comece o prompt com #revisado-${code}`,
   guardBlocks: 'Prompts barrados nos últimos 7 dias',
   guardBlocksHint: 'Guarda só a hora e o tipo de dado, nunca o texto.',
   guardBlocksDetail: (detail: string): string => `${detail}. Guarda só a hora e o tipo de dado, nunca o texto.`,
+  guardReviewed: (n: number): string => (n === 1 ? '1 prompt liberado por "Eu revisei".' : `${n} prompts liberados por "Eu revisei".`),
   guardFailedTitle: 'Não deu para alterar o filtro de dados pessoais em todas as contas',
   version: (v: string): string => `Versão ${v}`,
   updatesHint: 'Procura no GitHub a cada 6 horas e instala quando o app fecha.',
@@ -388,27 +442,78 @@ const en: Strings = {
   integrationNone: 'Off',
   guard: 'Personal data filter',
   guardHint:
-    'Before a prompt goes to Claude, a hook checks the text you typed. If it finds personal data or a secret, the prompt ' +
-    'never leaves this computer and the buddy shreds the paper.',
+    'Before a prompt goes to Claude, a hook checks the text you typed. If it finds personal data, sensitive data or a ' +
+    'secret, the prompt never leaves this computer, the buddy shreds the paper and you get a version without the data to send.',
   guardMissing: (accounts) =>
     `The filter is not in these accounts: ${accounts}. Check that their settings.json is valid JSON.`,
   guardNoKinds: 'No kind of data is ticked: the filter is on, but it does not check the text of your prompts.',
   guardKinds: {
     cpf: 'CPF',
     cnpj: 'CNPJ',
+    rg: 'RG (ID card)',
     card: 'Credit card',
     email: 'Email',
     phone: 'Phone number',
-    secret: 'API keys and tokens'
+    name: 'First and last name',
+    birth: 'Date and place of birth',
+    address: 'Home address',
+    ip: 'IP address',
+    location: 'Location',
+    cookie: 'Session cookies',
+    income: 'Income and payments',
+    secret: 'API keys and tokens',
+    health: 'Health',
+    religion: 'Religion',
+    ethnicity: 'Racial or ethnic origin',
+    politics: 'Political opinion',
+    union: 'Union membership',
+    genetic: 'Genetic data',
+    biometric: 'Biometrics',
+    sexual: 'Sex life',
+    minor: 'Children and teenagers'
   },
   guardKindHints: {
     cpf: 'Only a valid CPF, with the right check digits, formatted or digits only.',
     cnpj: 'Numeric or alphanumeric, with the right check digits. The alphanumeric one only when formatted.',
+    rg: 'Only with its label (RG, identidade). The São Paulo one has its check digit verified.',
     card: 'Only a number that passes the card checksum and belongs to a known card brand.',
     email: "Example addresses (example.com, .test) don't count. Turn it off if it blocks too much in code.",
     phone: 'A formatted Brazilian phone number, like (11) 98765-4321. Turn it off if it blocks too much in code.',
-    secret: 'Private keys, GitHub, GitLab, Slack and npm tokens, AWS, Anthropic, OpenAI, Google, Stripe and Azure keys, and JWTs.'
+    name: 'A common first name followed by a last name. Off at first: it shows up in every commit and pasted email.',
+    birth: "A labelled date (born on, DOB, data de nascimento) and place of birth. A date on its own doesn't count.",
+    address: 'A street with a name and number, and a CEP near a street, district or city.',
+    ip: "Public addresses only: internal networks, localhost and version numbers don't count.",
+    location: 'A latitude and longitude pair with 4 or more decimal places.',
+    cookie: 'A Cookie or Set-Cookie header with a value, and well-known session cookies.',
+    income: 'A salary or income with an amount in reais near a person, and payment tables with data.',
+    secret: 'Private keys, GitHub, GitLab, Slack and npm tokens, AWS, Anthropic, OpenAI, Google, Stripe and Azure keys, and JWTs.',
+    health: 'Illnesses, diagnoses, ICD codes, pregnancy, disability and medical certificates.',
+    religion: "A person's religion or belief.",
+    ethnicity: "A person's declared race, colour or ethnicity.",
+    politics: "A person's party, vote and activism.",
+    union: 'Union membership, dues and union roles.',
+    genetic: 'Genetic tests, DNA and paternity.',
+    biometric: "A person's fingerprints, facial recognition and biometric templates.",
+    sexual: "A person's sexual orientation and sex life.",
+    minor: 'Children, teenagers, minors, ages under 18 and birth dates less than 18 years ago.'
   },
+  guardGroupPersonal: 'Personal data',
+  guardGroupSensitive: 'Sensitive data (LGPD, art. 5, II)',
+  guardGroupMinors: 'Children and teenagers (LGPD, art. 14)',
+  guardMode: 'How to find sensitive data',
+  guardModeHint:
+    'With context: a term only counts when it is about a person (near a name, CPF, "patient", "is"). Strict: the term ' +
+    'is enough, so it also blocks text that only discusses the subject.',
+  guardModeContext: 'With context (recommended)',
+  guardModeStrict: 'Strict',
+  guardRedact: 'Copy the version without the data',
+  guardRedactHint:
+    'When a prompt is blocked, the version with the data replaced by markers ([CPF-1]) goes to the clipboard, kept out of ' +
+    'Windows clipboard history. When off, it only shows in the message.',
+  guardReview: 'Allow "I checked it"',
+  guardReviewHint:
+    'When a prompt is blocked, shows a code to send it again when it is not personal data. It only works for that data ' +
+    'and never for keys and tokens.',
   guardFiles: 'Sensitive files',
   guardFilesHint:
     "Keeps Claude from reading .env files, private keys and credential files (through the Read and Grep tools). Each read " +
@@ -426,9 +531,12 @@ const en: Strings = {
   guardTestOnlyUnticked: (kinds) => `Would go through: found ${kinds}, but it is unticked.`,
   guardTestFilterOff: (kinds) => `Found ${kinds}, but the filter is off: it would go through.`,
   guardTestError: 'Could not test right now.',
+  guardTestRedacted: 'Version without the data:',
+  guardTestCode: (code) => `To send it anyway: start the prompt with #reviewed-${code}`,
   guardBlocks: 'Prompts blocked in the last 7 days',
   guardBlocksHint: 'Keeps only the time and the kind of data, never the text.',
   guardBlocksDetail: (detail) => `${detail}. Keeps only the time and the kind of data, never the text.`,
+  guardReviewed: (n) => (n === 1 ? '1 prompt sent with "I checked it".' : `${n} prompts sent with "I checked it".`),
   guardFailedTitle: 'Could not change the personal data filter in every account',
   version: (v) => `Version ${v}`,
   updatesHint: 'Checks GitHub every 6 hours and installs when the app quits.',
