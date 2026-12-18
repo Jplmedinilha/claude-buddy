@@ -24,6 +24,7 @@ Escolhida pelo usuário em 2026-12-18: **com subagentes** (`superpowers:subagent
 - Trabalhe só no worktree `C:/1_PROJECTS/7_OTHERS/claude-widget/.claude/worktrees/roupas-festivas`, na branch `feat/roupas-festivas`. Não edite nem faça commit na pasta principal.
 - **O boneco jogado pela tela (`FlyingBuddy`, `main/flight.ts`) voa sem roupa**, como já voa sem fone nem chapéu. Não passe `costume` para ele.
 - **`r` (vermelho) nas roupas é exceção aprovada** à regra do `CLAUDE.md` sobre o LED da webcam: gorro, cachecol, plumas e xadrez são roupa, longe da webcam. A Task 6 registra isso lá.
+- **Nunca abra o app com a pasta de usuário real.** Ao abrir, ele instala o filtro no `settings.json` de toda conta que achar em `homedir()`, apontando para a pasta de dados dele. Uma pasta temporária ali quebraria os prompts da pessoa. Para conferir telas, use só o Vite (sem Electron). Quando precisar do widget de verdade, as duas coisas juntas: `USERPROFILE` apontando para uma pasta vazia no scratchpad **e** `--user-data-dir` em outra. Antes e depois, compare o hash de `~/.claude*/settings.json` e de `%APPDATA%/claude-buddy/*.json`. O Claude Buddy instalado está aberto: não o feche, e encerre só os processos que você abriu, pelo PID.
 - Rode o Vitest com a letra do drive em maiúscula (`cd C:/…`), senão todo arquivo falha.
 - `FESTIVE_KINDS`, nesta ordem: `christmas`, `newYear`, `carnival`, `easter`, `junina`, `halloween`.
 - A preferência fica em `Settings.festive`. Não mude `BuddyLife` nem `parseLife`.
@@ -381,7 +382,7 @@ it('o coração fica uma linha acima do chapéu', () => {
 | `navWarn` | precisa de atenção | needs attention |
 | `navNew` | versão nova | new version |
 
-- [ ] **Step 6: conferir na tela.** Com `npm run dev:mock` e pasta de dados separada, abra a URL do Vite em `#settings` no Playwright, com um `window.buddy` falso injetado por `addInitScript`. Em 760 e em 640 px, nos dois temas e nos dois idiomas:
+- [ ] **Step 6: conferir na tela.** Sirva `src/renderer` só com o Vite (um config no scratchpad, com `root` e o plugin do React; nada de Electron) e abra `#settings` no Playwright, com um `window.buddy` falso injetado por `addInitScript`. Em 760 e em 640 px, nos dois temas e nos dois idiomas:
   - toda linha que existia antes está em alguma página, e nenhuma em duas;
   - "cochilar" na busca mostra a linha com o título da seção, e escolher uma página limpa a busca;
   - um horário inválido no expediente continua lá depois de trocar de página e voltar;
@@ -428,7 +429,7 @@ it('o coração fica uma linha acima do chapéu', () => {
   - digitar a data pelo teclado, número a número, sem perder o foco nem o que já foi escrito;
   - mudar o começo do Carnaval, recarregar e ver a data mantida; "Restaurar datas" volta tudo e some;
   - linha inteira visível em 640 px, sem corte nos campos.
-- [ ] **Step 9: conferir a atualização da 0.9.0.** Com uma pasta de dados separada (`--user-data-dir` no scratchpad), grave um `settings.json` sem `festive` e com `life.nap: false`, `theme: 'light'`. Abra o app: a roupa aparece ligada, o cochilo continua desligado e o tema continua claro.
+- [ ] **Step 9: conferir a atualização da 0.9.0.** Com a pasta de dados e a de usuário falsas (veja "Global Constraints"), grave um `settings.json` sem `festive` e com `life.nap: false`, `theme: 'light'`. Abra o app: a roupa aparece ligada, o cochilo continua desligado e o tema continua claro.
 - [ ] **Step 10:** commit `Roupas festivas nas configurações, com datas editáveis`.
 
 ### Task 5: O provador
@@ -475,7 +476,7 @@ it('com movimento reduzido, fica no primeiro quadro', () => {
   - teclado: `Tab` chega ao seletor e ao botão;
   - a busca por "natal" e por "provador" acha as linhas;
   - com `prefers-reduced-motion`, nada se mexe, e com `forceMotion` volta a se mexer.
-- [ ] **Step 7: conferir no widget** pelo painel de debug (`Ctrl+Shift+D`): cada roupa com música, reunião, pânico e clique. Na barra de tarefas não há painel: use a data de hoje (Natal) e confira um boneco andando em cima da pílula, sem chapéu cortado.
+- [ ] **Step 7: conferir no widget**, em modo mock e com as duas pastas falsas de "Global Constraints", pelo painel de debug (`Ctrl+Shift+D`): cada roupa com música, reunião, pânico e clique. Na barra de tarefas não há painel: use a data de hoje (Natal) e confira um boneco andando em cima da pílula, sem chapéu cortado.
 - [ ] **Step 8:** revisar o código da tela com `web-design-guidelines` e corrigir o que for real.
 - [ ] **Step 9:** commit `Provador das roupas festivas`.
 
