@@ -65,8 +65,8 @@ export type FetchResult =
   | { kind: 'error'; retryAfterMs?: number; network?: boolean; detail?: string }
 
 /**
- * O fetch usado na consulta. O app passa a rede do Chromium (`net.fetch` e `session.fetch` do Electron, com os
- * certificados do Windows); o `fetch` do Node, padrão nos testes, falha em rede corporativa que inspeciona o TLS.
+ * O fetch usado na consulta: o do Node, que vai direto, sem o proxy do Windows. O `net.fetch` do Electron segue o proxy, e
+ * onde ele bloqueia a API a resposta é uma página HTML com status 200, que o `createRoutedFetch` não vê como falha de rede.
  */
 export type FetchImpl = (url: string, init: RequestInit) => Promise<Response>
 
