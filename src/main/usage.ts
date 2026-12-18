@@ -45,30 +45,79 @@ export type FetchResult =
   | { kind: 'auth' }
   /** 429: o endpoint de uso corta poucas consultas seguidas no mesmo token (e pede 5 min de pausa). */
   | { kind: 'limited'; retryAfterMs?: number }
-  | { kind: 'error'; retryAfterMs?: number }
+  /**
+   * `network`: nenhuma resposta da Anthropic (DNS, proxy, firewall, timeout, 407 do proxy). Só nesse caso vale tentar pelo
+   * outro caminho. `detail` é o motivo técnico (`ERR_TUNNEL_CONNECTION_FAILED`, `HTTP 503`), nunca o token nem o corpo.
+   */
+  | { kind: 'error'; retryAfterMs?: number; network?: boolean; detail?: string }
 
 /**
- * O fetch usado na consulta. O app passa o `net.fetch` do Electron (a rede do Chromium, com os certificados e o proxy do
- * Windows); o `fetch` do Node, padrão nos testes, falha em rede corporativa que inspeciona o TLS.
+ * O fetch usado na consulta. O app passa a rede do Chromium (`net.fetch` e `session.fetch` do Electron, com os
+ * certificados do Windows); o `fetch` do Node, padrão nos testes, falha em rede corporativa que inspeciona o TLS.
  */
 export type FetchImpl = (url: string, init: RequestInit) => Promise<Response>
 
+/** O código do erro de rede, curto e sem nada sensível. O Chromium rejeita com `net::ERR_…`; o timeout é um `TimeoutError`. */
+export function networkDetail(err: unknown): string {
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) return 'timeout'
+  const msg = err instanceof Error ? err.message : String(err)
+  return msg.replace(/^net::/, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'erro de rede'
+}
+
 /** GET no endpoint de uso. Nunca lança e nunca registra nada (o token está nos cabeçalhos). */
 export async function fetchUsage(token: string, fetchImpl: FetchImpl = fetch): Promise<FetchResult> {
+  let res: Response
   try {
-    const res = await fetchImpl(USAGE_URL, {
+    res = await fetchImpl(USAGE_URL, {
       headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },
       signal: AbortSignal.timeout(TIMEOUT_MS)
     })
-    if (res.status === 401) return { kind: 'auth' }
-    if (!res.ok) {
-      const kind = res.status === 429 ? 'limited' : 'error'
-      const retryAfter = Number(res.headers.get('retry-after'))
-      return retryAfter > 0 ? { kind, retryAfterMs: retryAfter * 1000 } : { kind }
-    }
+  } catch (err) {
+    return { kind: 'error', network: true, detail: networkDetail(err) }
+  }
+  if (res.status === 401) return { kind: 'auth' }
+  // O proxy pediu login e o Chromium não conseguiu entrar sozinho: a Anthropic nem foi consultada.
+  if (res.status === 407) return { kind: 'error', network: true, detail: 'HTTP 407' }
+  if (!res.ok) {
+    const retryAfter = Number(res.headers.get('retry-after'))
+    const wait = retryAfter > 0 ? { retryAfterMs: retryAfter * 1000 } : {}
+    return res.status === 429 ? { kind: 'limited', ...wait } : { kind: 'error', ...wait, detail: `HTTP ${res.status}` }
+  }
+  try {
     return { kind: 'ok', usage: parseUsage(await res.json()) }
-  } catch {
-    return { kind: 'error' }
+  } catch (err) {
+    return { kind: 'error', detail: err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'resposta inválida' }
+  }
+}
+
+/** Por onde a consulta sai: pelo proxy do Windows (como o navegador) ou direto para a Anthropic. */
+export type Route = 'system' | 'direct'
+
+/**
+ * Consulta pelo caminho que funcionou por último e, se ele falhar na rede, tenta o outro. Há redes em que só o proxy chega
+ * à Anthropic e redes em que o proxy (ou o PAC) barra a API e só a saída direta passa. Os dois caminhos usam a rede do
+ * Chromium, então os dois confiam nos certificados do Windows. O caminho é um só para a máquina inteira (a rede não muda
+ * com a conta) e começa pelo proxy, que é o que a rede da empresa espera.
+ */
+export function createRoutedFetch(
+  routes: Record<Route, FetchImpl>,
+  warn: (msg: string) => void = console.warn
+): (token: string) => Promise<FetchResult> {
+  let route: Route = 'system'
+  return async (token) => {
+    const first = await fetchUsage(token, routes[route])
+    if (first.kind !== 'error' || !first.network) return first
+    const other: Route = route === 'system' ? 'direct' : 'system'
+    const second = await fetchUsage(token, routes[other])
+    if (second.kind === 'error' && second.network) {
+      warn(`[uso] sem conexão: ${route} ${first.detail}; ${other} ${second.detail}`)
+      // Sempre na mesma ordem (proxy / direto), para o motivo no card ser comparável entre um usuário e outro.
+      const [sys, dir] = route === 'system' ? [first, second] : [second, first]
+      return { ...second, detail: `${sys.detail} / ${dir.detail}` }
+    }
+    warn(`[uso] ${route} falhou (${first.detail}); a consulta passa a sair por ${other}`)
+    route = other
+    return second
   }
 }
 
@@ -97,6 +146,12 @@ export const freshMemory = (): PollMemory => ({
   nextAt: 0,
   blockedUntil: 0
 })
+
+/** O motivo de uma falha só vale para ela: qualquer resultado novo o apaga. */
+function withoutFailure(s: UsageSnapshot): UsageSnapshot {
+  const { failure: _failure, ...rest } = s
+  return rest
+}
 
 interface PollerDeps {
   onSnapshot: (s: UsageSnapshot) => void
@@ -141,19 +196,20 @@ export function createUsagePoller({
     clearTimeout(timer)
     let delay = POLL_MS
     const token = read()
-    if (!token) emit({ ...m.snap, status: 'no-token' })
+    if (!token) emit({ ...withoutFailure(m.snap), status: 'no-token' })
     else {
       const r = await get(token)
       if (r.kind === 'ok') {
         m.failures = 0
         emit({ status: 'ok', ...r.usage, updatedAt: now() })
       } else if (r.kind === 'auth') {
-        emit({ ...m.snap, status: 'auth' })
+        emit({ ...withoutFailure(m.snap), status: 'auth' })
       } else {
         m.failures++
         delay = Math.max(backoffMs(m.failures), r.retryAfterMs ?? 0)
         if (r.kind === 'limited') m.blockedUntil = now() + delay
-        emit({ ...m.snap, status: r.kind })
+        const last = withoutFailure(m.snap)
+        emit(r.kind === 'error' && r.detail ? { ...last, status: 'error', failure: r.detail } : { ...last, status: r.kind })
       }
     }
     running = false

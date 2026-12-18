@@ -108,6 +108,7 @@ const pt = {
   },
   updatedAt: (note: string, when: string): string => `${note} · atualizado ${when}`,
   withAccount: (text: string, account: string): string => `${text} · conta ${account}`,
+  withFailure: (text: string, failure: string): string => `${text} (motivo: ${failure})`,
   inMeeting: 'Em reunião no Teams',
   cameraOn: 'câmera ligada',
 
@@ -308,6 +309,7 @@ const en: Strings = {
   },
   updatedAt: (note, when) => `${note} · updated ${when}`,
   withAccount: (text, account) => `${text} · account ${account}`,
+  withFailure: (text, failure) => `${text} (reason: ${failure})`,
   inMeeting: 'In a Teams meeting',
   cameraOn: 'camera on',
 

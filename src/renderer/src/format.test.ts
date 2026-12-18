@@ -100,6 +100,19 @@ describe('usageNotice', () => {
     expect(usageNotice(snap('error', t), now)).toEqual({ kind: 'note', text: 'Desatualizado · atualizado às 14:37' })
   })
 
+  it('erro com motivo: o motivo vai junto, nos dois idiomas', () => {
+    const failure = 'ERR_TUNNEL_CONNECTION_FAILED / ERR_TIMED_OUT'
+    expect(usageNotice({ ...snap('error', null), failure }, now)).toEqual({
+      kind: 'replace',
+      title: 'Sem conexão com o Claude',
+      text: `Tentando de novo em instantes. (motivo: ${failure})`
+    })
+    expect(usageNotice({ ...snap('error', now - STALE_AFTER_MS), failure: 'HTTP 503' }, now, 'en')).toEqual({
+      kind: 'note',
+      text: 'Out of date · updated at 14:37 (reason: HTTP 503)'
+    })
+  })
+
   it('dados de outro dia mostram o dia da semana', () => {
     expect(usageNotice(snap('auth', at(15, 9, 5)), now)).toEqual({
       kind: 'note',

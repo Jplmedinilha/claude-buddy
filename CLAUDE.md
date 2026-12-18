@@ -210,7 +210,9 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.
   - O widget nunca renova, nunca loga e só envia o token para `api.anthropic.com`.
   - `fetchUsage` nunca lança exceção.
-  - A consulta usa o `net.fetch` do Electron, injetado pelo main. O `fetch` do Node não confia nos certificados do Windows: em rede corporativa que inspeciona o TLS, falha com `SELF_SIGNED_CERT_IN_CHAIN` e o card fica em "Sem conexão". Nunca desligue a verificação do TLS.
+  - A consulta usa a rede do Chromium, injetada pelo main. O `fetch` do Node não confia nos certificados do Windows: em rede corporativa que inspeciona o TLS, falha com `SELF_SIGNED_CERT_IN_CHAIN` e o card fica em "Sem conexão". Nunca desligue a verificação do TLS.
+  - **Dois caminhos** (`createRoutedFetch`): primeiro pelo proxy do Windows (`net.fetch`); se ele não chega à Anthropic (exceção `net::ERR_…`, timeout ou 407), direto, por uma sessão própria com `setProxy({ mode: 'direct' })`. Fica no que funcionou, para a máquina inteira, e troca de novo se ele falhar. 401, 429 e 5xx vieram da Anthropic: não trocam de caminho.
+  - O motivo da falha (`UsageSnapshot.failure`: código do Chromium ou `HTTP <status>`, proxy primeiro) aparece no card, para o suporte. Nunca o token nem o corpo.
 - **Servidor de eventos:**
   - Escuta só em `127.0.0.1:4747`, rota `POST /event`.
   - Recusa `Host` diferente de localhost, qualquer `Origin`, corpo que não seja JSON e corpo maior que 4 KB.

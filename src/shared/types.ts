@@ -74,6 +74,11 @@ export interface UsageSnapshot {
    * conta com o nome de outra. Ausente com uma conta só: o nome não ajudaria em nada.
    */
   account?: string
+  /**
+   * Só com `status: 'error'`: o motivo técnico da falha (`ERR_TUNNEL_CONNECTION_FAILED / ERR_CONNECTION_TIMED_OUT`, nessa
+   * ordem: pelo proxy e direto; ou `HTTP 503`). Vai no card para o suporte saber o que a rede respondeu.
+   */
+  failure?: string
 }
 
 /** Status do Spotify na central de mídia do Windows (`none` = fechado ou sem sessão). */

@@ -65,10 +65,12 @@ export function usageNotice(usage: UsageSnapshot, now: number, lang: Lang = 'pt'
   if (usage.status === 'ok' || usage.status === 'loading') return null
   const t = strings(lang)
   const p = t.problems[usage.status]
-  if (usage.updatedAt === null) return { kind: 'replace', title: p.title, text: p.text }
+  // O motivo técnico (código do Chromium ou status HTTP) é o que o suporte precisa para saber o que a rede respondeu.
+  const why = (text: string): string => (usage.status === 'error' && usage.failure ? t.withFailure(text, usage.failure) : text)
+  if (usage.updatedAt === null) return { kind: 'replace', title: p.title, text: why(p.text) }
   // Uma falha passageira (rede ou pausa pedida) não merece nota enquanto os números ainda são recentes.
   if ((usage.status === 'error' || usage.status === 'limited') && now - usage.updatedAt < STALE_AFTER_MS) return null
-  return { kind: 'note', text: t.updatedAt(p.note, when(new Date(usage.updatedAt), now, lang)) }
+  return { kind: 'note', text: why(t.updatedAt(p.note, when(new Date(usage.updatedAt), now, lang))) }
 }
 
 /** Junta o nome da conta a um texto do card (tooltip, leitor de tela). Com uma conta só, não muda nada. */

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UsageSnapshot } from '../shared/types'
 import {
   backoffMs,
+  createRoutedFetch,
   createUsagePoller,
   fetchUsage,
   MAX_BACKOFF_MS,
@@ -91,11 +92,74 @@ describe('fetchUsage', () => {
     expect(await fetchUsage('tok', respond(429, {}))).toEqual({ kind: 'limited' })
   })
   it.each([
-    ['500', respond(500, {})],
-    ['corpo que não é JSON', respond(200, '<html>')],
-    ['falha de rede', vi.fn(async () => Promise.reject(new TypeError('fetch failed')))]
-  ])('%s → erro', async (_why, f) => {
-    expect(await fetchUsage('tok', f)).toEqual({ kind: 'error' })
+    ['500', respond(500, {}), { kind: 'error', detail: 'HTTP 500' }],
+    ['corpo que não é JSON', respond(200, '<html>'), { kind: 'error', detail: 'resposta inválida' }],
+    ['407 do proxy', respond(407, {}), { kind: 'error', network: true, detail: 'HTTP 407' }],
+    [
+      'falha de rede do Chromium',
+      vi.fn(async () => Promise.reject(new Error('net::ERR_TUNNEL_CONNECTION_FAILED'))),
+      { kind: 'error', network: true, detail: 'ERR_TUNNEL_CONNECTION_FAILED' }
+    ],
+    [
+      'timeout',
+      vi.fn(async () => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))),
+      { kind: 'error', network: true, detail: 'timeout' }
+    ]
+  ])('%s → erro com o motivo', async (_why, f, expected) => {
+    expect(await fetchUsage('tok', f)).toEqual(expected)
+  })
+})
+
+describe('createRoutedFetch', () => {
+  const ok = (): Promise<Response> => Promise.resolve(new Response(JSON.stringify(API), { status: 200 }))
+  const fail = (code: string) => (): Promise<Response> => Promise.reject(new Error(`net::${code}`))
+
+  it('começa pelo proxy do sistema e não tenta o direto quando ele funciona', async () => {
+    const direct = vi.fn(ok)
+    const get = createRoutedFetch({ system: vi.fn(ok), direct }, () => {})
+    expect((await get('tok')).kind).toBe('ok')
+    expect(direct).not.toHaveBeenCalled()
+  })
+
+  it('proxy sem chegar à Anthropic: tenta direto e passa a usar o direto', async () => {
+    const system = vi.fn(fail('ERR_TUNNEL_CONNECTION_FAILED'))
+    const direct = vi.fn(ok)
+    const warn = vi.fn()
+    const get = createRoutedFetch({ system, direct }, warn)
+    expect((await get('tok')).kind).toBe('ok')
+    expect((await get('tok')).kind).toBe('ok')
+    expect(system).toHaveBeenCalledTimes(1)
+    expect(direct).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0][0])).not.toContain('tok')
+  })
+
+  it('volta ao proxy quando o direto deixa de funcionar (VPN ligada, outra rede)', async () => {
+    let directUp = false
+    const system = vi.fn(() => (directUp ? fail('ERR_PROXY_CONNECTION_FAILED')() : ok()))
+    const direct = vi.fn(() => (directUp ? ok() : fail('ERR_CONNECTION_TIMED_OUT')()))
+    const get = createRoutedFetch({ system, direct }, () => {})
+    directUp = true
+    await get('tok') // proxy falha, direto funciona
+    directUp = false
+    expect((await get('tok')).kind).toBe('ok')
+    expect(system).toHaveBeenCalledTimes(2)
+  })
+
+  it('os dois falhando: o motivo traz os dois, proxy primeiro', async () => {
+    const get = createRoutedFetch({ system: fail('ERR_TUNNEL_CONNECTION_FAILED'), direct: fail('ERR_TIMED_OUT') }, () => {})
+    expect(await get('tok')).toEqual({ kind: 'error', network: true, detail: 'ERR_TUNNEL_CONNECTION_FAILED / ERR_TIMED_OUT' })
+  })
+
+  it.each([
+    ['401', 401, 'auth'],
+    ['429', 429, 'limited'],
+    ['500', 500, 'error']
+  ])('%s veio da Anthropic: não tenta o outro caminho', async (_s, status, kind) => {
+    const direct = vi.fn(ok)
+    const get = createRoutedFetch({ system: async () => new Response('{}', { status }), direct }, () => {})
+    expect((await get('tok')).kind).toBe(kind)
+    expect(direct).not.toHaveBeenCalled()
   })
 })
 
@@ -151,6 +215,16 @@ describe('createUsagePoller', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(fetchUsage).toHaveBeenCalledTimes(4)
     expect(snaps.at(-1)?.status).toBe('ok')
+    poller.stop()
+  })
+
+  it('o motivo da falha vai no snapshot e some no resultado seguinte', async () => {
+    const { snaps, poller } = setup([{ kind: 'error', network: true, detail: 'ERR_TIMED_OUT' }, { kind: 'auth' }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(snaps.at(-1)).toMatchObject({ status: 'error', failure: 'ERR_TIMED_OUT' })
+    await vi.advanceTimersByTimeAsync(backoffMs(1))
+    expect(snaps.at(-1)?.status).toBe('auth')
+    expect(snaps.at(-1)).not.toHaveProperty('failure')
     poller.stop()
   })
 
