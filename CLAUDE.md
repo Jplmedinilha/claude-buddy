@@ -21,7 +21,7 @@ Antes de dar uma tarefa por concluída, rode `npm run typecheck` e `npm test`.
 
 - `.npmrc` usa `legacy-peer-deps=true` porque o npm 10.9 trava nos peers opcionais do Vitest 5. Não tire.
 - Rode o Vitest com a letra do drive em maiúscula (`D:\Projects\…`). Com o diretório atual em `d:` minúsculo (comum no Git Bash e no VS Code), o worker carrega o Vitest por `file:///d:/` e o teste por `file:///D:/`. O Node trata os dois como módulos diferentes e todo arquivo falha com `Cannot read properties of undefined (reading 'config')`. No Git Bash, `cd D:/Projects/claude-buddy` resolve.
-- O painel de debug abre com `Ctrl+Shift+D` (só no modo normal: na faixa da barra de tarefas não cabe). Força o estado do primeiro bonequinho, a quantidade de bonecos, a música e a reunião (com e sem câmera), e dispara cada cena a dois na hora. Também dispara cada show de fogos e o reset da sessão, força horário, dia da semana e humor do uso, faz o primeiro boneco dormir ou alongar e abre as novidades.
+- O painel de debug abre com `Ctrl+Shift+D` (só no modo normal: na faixa da barra de tarefas não cabe). Força o estado do primeiro bonequinho, a quantidade de bonecos, a música e a reunião (com e sem câmera), e dispara cada cena a dois na hora. Também dispara cada show de fogos e o reset da sessão, força horário, dia da semana e humor do uso, faz o primeiro boneco dormir ou alongar, veste a roupa de qualquer festa (ou nenhuma) e abre as novidades.
 
 ## Arquitetura
 
@@ -202,6 +202,14 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
 - **`celebrate(level, now)`** nos dois palcos (`Stage` e `StripStage`): cada um comemora onde está, pela tabela de `cheers` (parado o show inteiro, trabalhando só 3 s fora do `finale`, `waving`/`dizzy` nunca). Cancela as cenas e bloqueia as novas enquanto dura. O mesmo `celebrate` serve ao reset da sessão.
 - **Alongamento:** decidido no palco, na passagem para parado depois de 1 h ativo (`STRETCH_AFTER_MS`). Um evento cancela.
 - **Camadas da vida** (`Vibe` em `sprites/paint.ts`): olhos fechados, olheiras, bocejo, suor, chapéu de festa, lanterna, "z" e coração. Ficam no `look.key` (o cache do desenho continua valendo) e são posicionadas por `head(frame)`. `layers.test.ts` confere que cabem em 32×32 em todo quadro de `ANIMATIONS`.
+- **Roupas festivas:** `shared/festive.ts` (puro, sem relógio nem I/O) diz qual festa vale numa data (`festiveOn`); `sprites/outfits.ts` (`OUTFITS`) tem o chapéu (`hat`, sobe `up` linhas) e a peça do peito (`body`) de cada uma. O `App` calcula `festiveOn` no relógio de 30 s e passa em `CrewVibe.costume`; `Buddy` e `TaskbarStrip` o repassam a `Vibe.costume`.
+  - **Preferência própria (`Settings.festive`), fora de `life`:** tem datas e chaves por festa, e `parseLife` e o `BuddyLife` ficam como estão. Padrão `{ enabled: true, off: [], dates: {} }`: quem atualiza da 0.9.0 passa a ver a roupa, sem mudar mais nada.
+  - **Festas** (`FESTIVE_KINDS`, na ordem do desempate): Natal (1/12 a 25/12), Ano Novo (26/12 a 1/1), Carnaval (sexta a terça), Páscoa (segunda a domingo), Junina (1/6 a 30/6) e Halloween (24/10 a 31/10). Duas no mesmo dia: vale a que começou por último. Uma festa dura no máximo 60 dias (`MAX_DAYS`).
+  - **Datas:** `'MM-DD'` nas fixas (fim antes do começo vira o ano); nas móveis (`carnival`, `easter`), dias a partir do domingo de Páscoa, para acompanhar o calendário de cada ano, também com a data mudada. `DEFAULT_SPANS` é o padrão, e `dates` guarda só o que a pessoa mudou: data igual à padrão tira a festa de `dates` (`pendingFestive`). `parseFestive` ignora só a festa desconhecida ou a data quebrada, o resto fica.
+  - **Precedência:** com roupa, o chapéu de sexta não aparece (`party && !costume` em `lookAt`); sem festa, vale o de sexta.
+  - **Ordem das camadas** (`vibeLayers`): a roupa do peito vai em `face`, antes das olheiras, e passa por trás do que ele segura (`covered`); o chapéu da festa vai em `top`, antes do chapéu de sexta, da lanterna e do que fica acima (`above`: "z" e coração). O coração sobe `OUTFITS[kind].up` + 1 linha. `ROOF_ART` (`shared/taskbar.ts`) é 22 para o chapéu mais alto (sobe 7) não ser cortado em cima da pílula.
+  - **O boneco jogado (`FlyingBuddy`) voa sem roupa**, como voa sem fone nem chapéu de festa. Não passe `costume` a ele.
+  - **Provador** (`settings/FittingRoom.tsx`): desenha todas as entradas de `ANIMATIONS` com a roupa escolhida, em qualquer época, então animação nova aparece nele sozinha. Tem **um** timer de 125 ms (`TICK_MS`) para todos os quadros, que só roda com ele aberto **e** a página visível (`PageVisible`): é a exceção à regra do timer mais rápido que 30 s. Cada canvas só redesenha quando o `look.key` muda.
 - **Fogos:** `fireworks.ts` é a simulação pura (teto de partículas por show, testado); `components/Fireworks.tsx` monta só durante o show. Nunca no modo barra de tarefas, em reunião ou com movimento reduzido.
 - **Notas da versão:** `release-notes/<versão>.<en|pt>.md`, markdown simples (`## `, `- `, `**negrito**`). O teste `src/main/releaseNotes.test.ts` exige as duas da versão do `package.json`, e o `release.yml` as usa no texto do release. O app as embute (`import.meta.glob`) e mostra na tela de configurações, sem rede.
 
@@ -222,6 +230,7 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
   5. O controle em `settings/SettingsApp.tsx` (e na bandeja, só se for um atalho que se usa toda hora), com o texto nos dois idiomas em `shared/i18n.ts`.
   6. A lista "Use" / "Usar" do README.
 - **Mudar a API de `scripts/hooks.mjs`:** atualize `scripts/hooks.d.mts`, que dá os tipos para o main.
+- **Nova festa:** o nome em `FESTIVE_KINDS` (a posição é o desempate), a data em `DEFAULT_SPANS` (fixa `'MM-DD'` ou, nas que seguem a Páscoa, dias a partir dela, e então inclua em `isMoving`), a peça em `OUTFITS` (linhas de 16 colunas, `r` liberado) e o nome em `festiveKinds`, nos dois idiomas. O provador e o debug pegam sozinhos; `layers.test.ts` confere que a roupa cabe em 32×32 em todo quadro.
 
 ## Idiomas
 
@@ -234,6 +243,9 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
 
 - `main/settingsWindow.ts` abre uma janela comum (com moldura) que carrega o mesmo renderer em `#settings` (`main.tsx` escolhe `SettingsApp` ou `App`). Mesmo preload, `sandbox` e CSP do widget. Uma só por vez: abrir de novo foca a que existe.
 - Abre por **Configurações…** na bandeja ou com clique duplo no ícone. A bandeja ficou só com os atalhos (travar, click-through, modos, esconder, idioma) e as ações de versão (instalar ou baixar).
+- **Páginas e menu:** `PAGES` (`settings/pages.ts`) lista as páginas na ordem do menu (`general`, `widget`, `buddies`, `festive`, `workday`, `account`, `security`, `updates`); cada uma é um `<Page id=…>` em `SettingsApp.tsx`, então seção nova precisa de uma `Page`. **Todas ficam montadas**, só com `hidden`: o que foi digitado e o resultado do "Procurar agora" não se perdem ao trocar de página. `PageVisible` diz a cada uma se está à mostra (o provador para o timer). Com a busca, todas aparecem e as linhas se filtram. `navMarks` (puro, testado) põe o ⚠ da Segurança (conta sem filtro ou nenhum tipo marcado) e o ponto das Versões (há o que instalar ou baixar) no menu, para o aviso aparecer com outra página aberta.
+- **Linha de controle escrita à mão com a classe `srow` quebra a busca:** o CSS decide o que mostrar por "tem um `.srow`". Use `Row`/`Toggle`; para um botão que não é resultado de busca, use `.actions`.
+- **Datas das festas só gravam ao sair da linha** (`onBlur` da linha) **ou ao fechar a tela** (`pagehide`), nunca a cada tecla: o campo de data do Chromium já entrega uma data completa depois do primeiro dígito do dia, e gravar ali guardaria uma data que a pessoa não escolheu (e uma festa de 354 dias entre um campo e outro). Enquanto isso o rascunho fica no estado da tela (a exceção ao "a tela não guarda estado"), e `pendingFestive` (`shared/festive.ts`) decide o que gravar: nada se o rascunho é incompleto, inválido ou já vale. Rascunho inválido mostra o erro e fica nos campos.
 - **Busca** (`Ctrl+F`, `Esc` limpa): `matchesSearch` (`shared/search.ts`, sem acento e sem maiúscula) contra o nome e a
   explicação de cada `Row`. A linha que não bate nem é desenhada; o título da seção que bate mostra a seção inteira. O CSS
   (`settings--searching`, com `:has`) esconde as seções vazias e os avisos soltos. Linha nova só entra na busca se usar `Row`
@@ -253,7 +265,7 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
 - As cenas a dois (`sprites/scenes.ts`) olham para a direita; o boneco da direita usa o mesmo desenho espelhado. A distância entre os dois fica em `SCENE_GAP` (`stage.ts`), e o desenho é feito para ela.
 - A música é uma camada por cima de qualquer animação (fone, balanço e notinhas). Não crie versões "dançando" dos sprites.
 - O headset da reunião também é uma camada (`sprites/headset.ts`). A haste do microfone passa por trás do que não é corpo (`Animation.covers`), então objeto novo na frente do rosto não precisa de ajuste. `headset.test.ts` confere todo quadro de `ANIMATIONS`: o headset cabe em 32×32, o microfone fica no rosto ou atrás de um objeto, e pelo menos um pixel da haste aparece.
-- `r` (vermelho) é o LED da webcam e também o rosto do boneco bravo (`sprites/angry.ts`, só no voo e na volta). Não use em objeto novo, para não parecer o LED.
+- `r` (vermelho) é o LED da webcam e também o rosto do boneco bravo (`sprites/angry.ts`, só no voo e na volta). Não use em objeto novo, para não parecer o LED. Exceção aprovada: as roupas festivas (`sprites/outfits.ts`) usam `r` (gorro, cachecol, plumas, xadrez), longe da webcam.
 - Sem balanço em `waving`, em `dizzy` e com movimento reduzido no Windows, exceto se "Forçar animações" estiver ligado.
 
 ## Restrições que não podem quebrar
