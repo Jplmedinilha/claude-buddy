@@ -33,6 +33,8 @@ interface CrewProps {
   /** Debug: dormir ou alongar agora. */
   napNow: SlotRequest | null
   stretchNow: SlotRequest | null
+  /** O boneco jogado pela tela. */
+  away: ReadonlySet<number>
 }
 
 /**
@@ -40,7 +42,7 @@ interface CrewProps {
  * anda até lá.
  */
 export function Crew(props: Readonly<CrewProps>) {
-  const { crew, card, forceMotion, music, meeting, play, maxBuddies, vibe, party, napNow, stretchNow } = props
+  const { crew, card, forceMotion, music, meeting, play, maxBuddies, vibe, party, napNow, stretchNow, away } = props
   const stageRef = useRef<Stage | null>(null)
   stageRef.current ??= new Stage({ unit: artUnit() })
   const stage = stageRef.current
@@ -113,7 +115,7 @@ export function Crew(props: Readonly<CrewProps>) {
       {/* O segundo par de cadeiras ganha o próprio cooler. */}
       {chairs.includes('chair4') ? <Prop anim={cooler} spot={rest.chair3} card={card} /> : null}
       <Webcam card={card} meeting={meeting} forceMotion={forceMotion} />
-      {stage.cast().map(({ slot, goal, enter }) => (
+      {stage.cast().map(({ slot, goal, enter, leaving }) => (
         <Buddy
           key={slot}
           goal={goal}
@@ -128,6 +130,8 @@ export function Crew(props: Readonly<CrewProps>) {
           asleep={asleep.has(slot)}
           startle={startles[slot] ?? 0}
           onWake={() => wake(slot)}
+          away={away.has(slot)}
+          leaving={leaving}
         />
       ))}
     </>

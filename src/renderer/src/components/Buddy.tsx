@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Rect } from '../../../shared/layout'
 import { restAnim } from '../../../shared/life'
 import type { MeetingState, MusicState } from '../../../shared/types'
-import { interactive } from '../interactive'
+import { useGrab } from '../grab'
 import type { CrewVibe } from '../life'
 import { animationFor, poseAt, type AnimName } from '../sprites'
 import { CHEER_CYCLE_MS } from '../sprites/cheering'
@@ -130,30 +130,35 @@ interface BuddyProps {
   asleep: boolean
   /** Muda a cada susto (acordou com um evento): um pulinho. */
   startle: number
-  /** Clicou dormindo: acorda (com o susto). */
+  /** Clicou ou agarrou dormindo: acorda (com o susto). */
   onWake: () => void
+  /** Jogado pela tela: quem o desenha é a janelinha do voo. Aqui ele continua, invisível, para dizer onde é o lugar dele. */
+  away: boolean
+  /** A sessão acabou e ele está indo embora: já não tem lugar para onde voltar. */
+  leaving: boolean
 }
 
 /**
  * Um bonequinho. Posição e frame mudam a cada quadro, então vivem em variáveis do loop
  * (não em estado do React) e são aplicados direto no canvas. Quem decide para onde ele vai é o palco (`stage.ts`).
  */
-export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onArrive, vibe, asleep, startle, onWake }: Readonly<BuddyProps>) {
+export function Buddy(props: Readonly<BuddyProps>) {
+  const { goal, from, tint, forceMotion, music, meeting, card, onArrive, vibe, asleep, startle, onWake, away, leaving } = props
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const pokeRef = useRef<HTMLDivElement>(null)
   const vibeRef = useRef(vibe)
   const asleepRef = useRef(asleep)
   const onWakeRef = useRef(onWake)
+  const leavingRef = useRef(leaving)
   const track = useRef(new PokeTrack()).current
-  /** O que ele está desenhando agora e se está andando (para o clique). */
-  const nowRef = useRef<{ anim: AnimName; walking: boolean }>({ anim: goal.anim, walking: false })
-  const hovered = useRef(false)
+  /** O que ele está desenhando agora (para o clique). */
+  const nowRef = useRef<AnimName>(goal.anim)
 
   useEffect(() => {
     vibeRef.current = vibe
     asleepRef.current = asleep
     onWakeRef.current = onWake
-  }, [vibe, asleep, onWake])
+    leavingRef.current = leaving
+  }, [vibe, asleep, onWake, leaving])
 
   // Acordou com um evento: o susto (pulinho) na hora.
   const firstStartle = useRef(startle)
@@ -161,13 +166,21 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
     if (startle !== firstStartle.current) track.startle(performance.now())
   }, [startle, track])
 
-  // Sumiu com o mouse em cima: sem o `pointerleave`, a janela ficaria segurando o mouse.
-  useEffect(
-    () => () => {
-      if (hovered.current) window.buddy.setInteractive(false)
-    },
-    []
-  )
+  const wake = (): void => {
+    if (asleepRef.current) onWakeRef.current()
+  }
+  const onPoke = (): void => {
+    if (track.poke(performance.now(), nowRef.current)) wake()
+  }
+  const { area, boxRef, frame } = useGrab({
+    slot: tint,
+    away,
+    clickable: vibe.clickable,
+    size: ART * artUnit(),
+    forceMotion,
+    onClick: onPoke,
+    onGrab: wake
+  })
   const goalRef = useRef(goal)
   const forceMotionRef = useRef(forceMotion)
   const musicRef = useRef(music)
@@ -206,7 +219,6 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
     let animStart = performance.now()
     let drawnKey = ''
     let transform = ''
-    let pokeTransform = ''
     let raf = 0
     let lastT = performance.now()
     const gear = new GearTrack()
@@ -274,26 +286,14 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
         ? { name: name === 'grab' ? ('idle' as const) : name, frame: 0 }
         : poseAt(name, !seg && cur.sync && !override ? t : Math.max(0, t - animStart))
       const anim = animationFor(pose.name)
-      nowRef.current = { anim: pose.name, walking: !!seg && !override }
+      nowRef.current = pose.name
 
       const next = placement(anim, pos.x, pos.y, css, flip)
       if (next !== transform) canvas.style.transform = transform = next
 
-      // A área clicável acompanha o corpo; andando, some (o mouse parado não pode ficar preso nela).
-      const area = pokeRef.current
-      if (area) {
-        const walking = !!seg && !override
-        const box = walking ? 'none' : `translate(${Math.round(pos.x - BODY_HALF * css)}px, ${Math.round(pos.y - POKE_H * css)}px)`
-        if (box !== pokeTransform) {
-          pokeTransform = box
-          area.style.display = walking ? 'none' : ''
-          if (!walking) area.style.transform = box
-          if (walking && hovered.current) {
-            hovered.current = false
-            window.buddy.setInteractive(false)
-          }
-        }
-      }
+      // A área clicável acompanha o corpo.
+      const box = { x: Math.round(pos.x - BODY_HALF * css), y: Math.round(pos.y - POKE_H * css) }
+      frame(leavingRef.current ? null : { feet: pos, box }, !!seg && !override)
 
       const music = musicRef.current
       const look = lookAt(pose.name, pose.frame, gear.pose(music, meetingRef.current, t), music, still(), t, {
@@ -314,31 +314,17 @@ export function Buddy({ goal, from, tint, forceMotion, music, meeting, card, onA
 
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [tint, track])
-
-  const onPoke = (): void => {
-    const t = performance.now()
-    if (!track.poke(t, nowRef.current.anim)) return
-    if (asleepRef.current) onWakeRef.current()
-  }
+  }, [tint, track, frame])
 
   return (
     <>
-      <canvas ref={canvasRef} className="buddy" aria-hidden="true" />
+      <canvas ref={canvasRef} className="buddy" style={{ visibility: away ? 'hidden' : undefined }} aria-hidden="true" />
       {vibe.clickable ? (
         <div
-          ref={pokeRef}
+          ref={boxRef}
           className="poke"
           style={{ width: BODY_HALF * 2 * artUnit(), height: POKE_H * artUnit() }}
-          onClick={onPoke}
-          onPointerEnter={() => {
-            hovered.current = true
-            interactive.onPointerEnter()
-          }}
-          onPointerLeave={() => {
-            hovered.current = false
-            interactive.onPointerLeave()
-          }}
+          {...area}
         />
       ) : null}
     </>

@@ -17,6 +17,7 @@ import { helping, highFive, holding, patting, toasting } from './scenes'
 import { gaming, perchedGaming } from './gaming'
 import { cheering, perchedCheering } from './cheering'
 import { stretching } from './stretching'
+import { angry, flailing, stomping } from './angry'
 
 /** Transições curtas (1–2 frames), tocadas uma vez entre um estado e outro. */
 export const TRANSITIONS = ['standUp'] as const
@@ -31,7 +32,9 @@ export const SCENES = ['helping', 'holding', 'patting', 'toasting', 'highFive'] 
  * veja `restAnim`), comemoração e alongamento (pedidos pelo palco).
  */
 export const LIFE_MOVES = ['gaming', 'perchedGaming', 'cheering', 'perchedCheering', 'stretching'] as const
-export const MOVES = ['walk', 'grab', 'perched', ...SCENES, ...TRANSITIONS, ...LIFE_MOVES] as const
+/** O boneco jogado pela tela (`FlightAnim`; o `dizzy` já é um estado): no ar, bravo parado e voltando a pé. */
+export const THROW_MOVES = ['flailing', 'angry', 'stomping'] as const
+export const MOVES = ['walk', 'grab', 'perched', ...SCENES, ...TRANSITIONS, ...LIFE_MOVES, ...THROW_MOVES] as const
 export type AnimName = BuddyState | (typeof MOVES)[number]
 
 export const ANIMATIONS: Record<AnimName, Animation> = {
@@ -59,7 +62,10 @@ export const ANIMATIONS: Record<AnimName, Animation> = {
   perchedGaming,
   cheering,
   perchedCheering,
-  stretching
+  stretching,
+  flailing,
+  angry,
+  stomping
 }
 
 export const animationFor = (name: AnimName): Animation => ANIMATIONS[name]

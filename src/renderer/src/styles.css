@@ -210,9 +210,11 @@ html, body, #root {
   position: absolute;
   top: 0;
   left: 0;
-  cursor: pointer;
+  cursor: grab;
   background: transparent;
 }
+
+.poke:active { cursor: grabbing; }
 
 /* Login, conexão: sem dados, a mensagem ocupa o card; com dados antigos, vira nota no canto. */
 .notice { display: flex; flex-direction: column; gap: 4px; padding-right: 40px; }
