@@ -17,7 +17,7 @@ describe('parseSetting', () => {
     [{ key: 'integration', value: true }],
     [{ key: 'workday', value: DEFAULT_WORKDAY }],
     [{ key: 'life', value: DEFAULT_LIFE }],
-    [{ key: 'guard', value: { enabled: true, kinds: ['cpf', 'email'] } }]
+    [{ key: 'guard', value: { enabled: true, kinds: ['cpf', 'email'], files: false } }]
   ])('aceita %j', (raw) => {
     expect(parseSetting(raw)).toEqual(raw)
   })

@@ -298,10 +298,12 @@ if (!app.requestSingleInstanceLock()) {
         console.warn('[filtro] sem o Node no PATH: o filtro não foi instalado')
         return
       }
-      for (const f of installGuardEverywhere(list, guardFile()).failed) console.warn('[filtro] falha ao instalar em', f.label)
+      // Também registra (ou tira) o `PreToolUse` dos arquivos sensíveis em quem veio de uma versão sem ele.
+      const r = installGuardEverywhere(list, guardFile(), settings.guard.files)
+      for (const f of r.failed) console.warn('[filtro] falha ao instalar em', f.label)
     }
     const writeGuard = (): void => {
-      if (settings.guard.enabled) writeGuardConfig(guardConfigFile(), settings.guard.kinds, lang())
+      if (settings.guard.enabled) writeGuardConfig(guardConfigFile(), settings.guard.kinds, lang(), settings.guard.files)
     }
     const syncAccounts = (): void => {
       const before = accounts
@@ -509,7 +511,11 @@ if (!app.requestSingleInstanceLock()) {
           if (enabled !== settings.guard.enabled) {
             syncAccounts()
             // Sem contas ou sem o Node, não liga (a caixa de erro explica).
-            enabled = toggleGuard(enabled, accounts, t)
+            enabled = toggleGuard(enabled, accounts, t, c.value.files)
+          } else if (enabled && c.value.files !== settings.guard.files) {
+            // Os arquivos sensíveis são um hook a mais (`PreToolUse`): ligar ou desligar regrava o settings.json das contas.
+            syncAccounts()
+            toggleGuard(true, accounts, t, c.value.files)
           }
           settings.guard = { ...c.value, enabled }
           saveSettings(settings)
@@ -660,7 +666,7 @@ if (!app.requestSingleInstanceLock()) {
       else if (action === 'retryGuard') {
         // Conta que falhou (settings.json inválido) e foi corrigida: instala de novo, com a mesma caixa de erro de ligar.
         syncAccounts()
-        if (settings.guard.enabled) toggleGuard(true, accounts, strings(lang()))
+        if (settings.guard.enabled) toggleGuard(true, accounts, strings(lang()), settings.guard.files)
         pushSettings()
       }
       else void openRelease(parent)

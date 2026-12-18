@@ -373,6 +373,14 @@ function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
           ⚠ {t.guardNoKinds}
         </p>
       ) : null}
+      {guard.enabled ? (
+        <Toggle
+          label={t.guardFiles}
+          hint={t.guardFilesHint}
+          checked={guard.files}
+          onChange={(files) => set({ key: 'guard', value: { ...guard, files } })}
+        />
+      ) : null}
       <GuardTest view={view} t={t} />
       <Row label={t.guardBlocks} hint={blocksHint(view.guardBlocks, t)}>
         <output className="count">{view.guardBlocks.total}</output>

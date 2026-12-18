@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   EVENTS,
   GUARD_TIMEOUT_S,
+  GUARD_TOOLS,
   guardCommands,
   hasHooks,
   hookCommand,
@@ -154,6 +155,19 @@ describe('filtro de dados pessoais (mergeGuard, removeGuard, guardCommands)', ()
     expect(out.hooks.PreToolUse).toEqual([SONAR])
     expect(out.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: 'command', command: GUARD, timeout: GUARD_TIMEOUT_S }] }])
     expect(guardCommands(out)).toEqual([GUARD])
+  })
+  it('com os arquivos sensíveis, põe também um PreToolUse síncrono só no Read e no Grep', () => {
+    const out = mergeGuard(third(), GUARD, true)
+    expect(out.hooks.PreToolUse).toEqual([
+      SONAR,
+      { matcher: GUARD_TOOLS, hooks: [{ type: 'command', command: GUARD, timeout: GUARD_TIMEOUT_S }] }
+    ])
+    expect(GUARD_TOOLS).toBe('Read|Grep')
+    expect(guardCommands(out)).toEqual([GUARD, GUARD])
+    // Desligar os arquivos tira só o PreToolUse do filtro; o de terceiros fica.
+    expect(mergeGuard(out, GUARD, false)).toEqual(mergeGuard(third(), GUARD))
+    expect(mergeGuard(out, GUARD, true)).toEqual(out)
+    expect(removeGuard(out)).toEqual(third())
   })
   it('é idempotente e troca o caminho antigo', () => {
     const once = mergeGuard(third(), GUARD)

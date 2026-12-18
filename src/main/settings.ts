@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLang, type Lang } from '../shared/i18n'
 import { DEFAULT_LIFE, parseLife, type BuddyLife } from '../shared/life'
-import { DEFAULT_GUARD, parseGuard, type GuardPrefs } from '../shared/guard'
+import { DEFAULT_GUARD, GUARD_KINDS, parseGuard, withNewKinds, type GuardKind, type GuardPrefs } from '../shared/guard'
 import { DEFAULT_WORKDAY, parseWorkday, type Workday } from '../shared/workday'
 import { ALERT_LEVELS, clampBuddies, DEFAULT_ALERT, DEFAULT_MAX_BUDDIES, OPACITIES, THEMES, type Theme } from '../shared/prefs'
 
@@ -57,6 +57,11 @@ export interface Settings {
   life: BuddyLife
   /** O filtro de dados pessoais (`hooks/buddy-guard.js`): ligado em todas as contas e o que ele procura. */
   guard: GuardPrefs
+  /**
+   * Os tipos de dado que a tela já mostrava quando a preferência do filtro foi salva. Um tipo que surgir depois vem ligado
+   * (`withNewKinds`); o que a pessoa desmarcou continua desmarcado.
+   */
+  guardSeen: GuardKind[]
   /** A última versão cujas novidades foram mostradas. Ausente num arquivo antigo = veio de uma versão anterior. */
   lastSeenVersion?: string
 }
@@ -83,7 +88,8 @@ const DEFAULTS: Settings = {
   maxBuddies: DEFAULT_MAX_BUDDIES,
   workday: DEFAULT_WORKDAY,
   life: DEFAULT_LIFE,
-  guard: DEFAULT_GUARD
+  guard: DEFAULT_GUARD,
+  guardSeen: [...GUARD_KINDS]
 }
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
@@ -93,7 +99,8 @@ export const hadSettingsFile = (): boolean => existed
 
 export function loadSettings(): Settings {
   try {
-    const s: Settings = { ...DEFAULTS, ...JSON.parse(readFileSync(file(), 'utf8')) }
+    const raw = JSON.parse(readFileSync(file(), 'utf8')) as Record<string, unknown>
+    const s: Settings = { ...DEFAULTS, ...raw }
     existed = true
     // Arquivo editado à mão ou de outra versão: caminho que não é texto viraria exceção ao procurar as contas.
     s.extraAccounts = Array.isArray(s.extraAccounts) ? s.extraAccounts.filter((d) => typeof d === 'string' && d.length > 0) : []
@@ -110,7 +117,10 @@ export function loadSettings(): Settings {
     // Inválido ou ausente vira o padrão; com o almoço ou o videogame desligados, os horários continuam guardados.
     s.workday = parseWorkday(s.workday) ?? DEFAULT_WORKDAY
     s.life = parseLife(s.life) ?? DEFAULT_LIFE
-    s.guard = parseGuard(s.guard) ?? DEFAULT_GUARD
+    // Os tipos que surgiram depois de a preferência ser salva vêm ligados; dali em diante, todos já foram vistos.
+    const guard = parseGuard(raw.guard)
+    s.guard = guard ? withNewKinds(guard, raw.guardSeen) : DEFAULT_GUARD
+    s.guardSeen = [...GUARD_KINDS]
     if (typeof s.lastSeenVersion !== 'string') delete s.lastSeenVersion
     return s
   } catch {

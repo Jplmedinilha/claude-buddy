@@ -155,25 +155,39 @@ const pt = {
   integrationNone: 'Desligada',
   guard: 'Filtro de dados pessoais',
   guardHint:
-    'Antes de o prompt ir para o Claude, um hook confere o texto digitado. Achou dado pessoal: o prompt não sai do ' +
-    'computador e o boneco tritura o papel.',
+    'Antes de o prompt ir para o Claude, um hook confere o texto digitado. Achou dado pessoal ou segredo: o prompt não ' +
+    'sai do computador e o boneco tritura o papel.',
   guardMissing: (accounts: string): string =>
     `O filtro não está nestas contas: ${accounts}. Confira se o settings.json delas é um JSON válido.`,
-  guardNoKinds: 'Nenhum tipo marcado: o filtro está ligado, mas não confere nada.',
-  guardKinds: { cpf: 'CPF', card: 'Cartão de crédito', email: 'E-mail', phone: 'Telefone' },
+  guardNoKinds: 'Nenhum tipo de dado marcado: o filtro está ligado, mas não confere o texto dos prompts.',
+  guardKinds: {
+    cpf: 'CPF',
+    cnpj: 'CNPJ',
+    card: 'Cartão de crédito',
+    email: 'E-mail',
+    phone: 'Telefone',
+    secret: 'Chaves de API e tokens'
+  },
   guardKindHints: {
     cpf: 'Só CPF válido, com os dígitos verificadores certos, formatado ou só com números.',
+    cnpj: 'Numérico ou alfanumérico, com os dígitos verificadores certos. O alfanumérico só formatado.',
     card: 'Só número que passa na conta do cartão e é de uma bandeira conhecida.',
     email: 'Endereços de exemplo (example.com, .test) não contam. Desligue se barrar demais em código.',
-    phone: 'Telefone brasileiro formatado, como (11) 98765-4321. Desligue se barrar demais em código.'
+    phone: 'Telefone brasileiro formatado, como (11) 98765-4321. Desligue se barrar demais em código.',
+    secret: 'Chaves privadas, tokens do GitHub, GitLab, Slack e npm, chaves da AWS, Anthropic, OpenAI, Google, Stripe e Azure, e JWT.'
   },
+  guardFiles: 'Arquivos sensíveis',
+  guardFilesHint:
+    'Não deixa o Claude ler .env, chaves privadas e arquivos de credenciais (pelas ferramentas Read e Grep). Cada leitura ' +
+    'espera o filtro: em máquina lenta, pode atrasar um pouco.',
+  guardFileBlocks: 'Arquivo sensível',
   guardRetry: 'Tentar de novo',
   guardAccountOk: 'Protegida',
   guardAccountMissing: 'Sem o filtro',
   guardTest: 'Testar um texto',
   guardTestHint: 'Cole um trecho para ver se o filtro o barraria. O texto não é guardado nem enviado.',
   guardTestPlaceholder: 'Cole aqui um prompt de exemplo',
-  guardTestPass: 'Passaria: nenhum dado pessoal achado.',
+  guardTestPass: 'Passaria: nenhum dado pessoal ou segredo achado.',
   guardTestBlock: (kinds: string): string => `Seria barrado: ${kinds}.`,
   guardTestUnticked: (kinds: string): string => `Achou também ${kinds}, mas está desmarcado.`,
   guardTestOnlyUnticked: (kinds: string): string => `Passaria: achou ${kinds}, mas está desmarcado.`,
@@ -374,25 +388,39 @@ const en: Strings = {
   integrationNone: 'Off',
   guard: 'Personal data filter',
   guardHint:
-    'Before a prompt goes to Claude, a hook checks the text you typed. If it finds personal data, the prompt never ' +
-    'leaves this computer and the buddy shreds the paper.',
+    'Before a prompt goes to Claude, a hook checks the text you typed. If it finds personal data or a secret, the prompt ' +
+    'never leaves this computer and the buddy shreds the paper.',
   guardMissing: (accounts) =>
     `The filter is not in these accounts: ${accounts}. Check that their settings.json is valid JSON.`,
-  guardNoKinds: 'Nothing is ticked: the filter is on, but it checks nothing.',
-  guardKinds: { cpf: 'CPF', card: 'Credit card', email: 'Email', phone: 'Phone number' },
+  guardNoKinds: 'No kind of data is ticked: the filter is on, but it does not check the text of your prompts.',
+  guardKinds: {
+    cpf: 'CPF',
+    cnpj: 'CNPJ',
+    card: 'Credit card',
+    email: 'Email',
+    phone: 'Phone number',
+    secret: 'API keys and tokens'
+  },
   guardKindHints: {
     cpf: 'Only a valid CPF, with the right check digits, formatted or digits only.',
+    cnpj: 'Numeric or alphanumeric, with the right check digits. The alphanumeric one only when formatted.',
     card: 'Only a number that passes the card checksum and belongs to a known card brand.',
     email: "Example addresses (example.com, .test) don't count. Turn it off if it blocks too much in code.",
-    phone: 'A formatted Brazilian phone number, like (11) 98765-4321. Turn it off if it blocks too much in code.'
+    phone: 'A formatted Brazilian phone number, like (11) 98765-4321. Turn it off if it blocks too much in code.',
+    secret: 'Private keys, GitHub, GitLab, Slack and npm tokens, AWS, Anthropic, OpenAI, Google, Stripe and Azure keys, and JWTs.'
   },
+  guardFiles: 'Sensitive files',
+  guardFilesHint:
+    "Keeps Claude from reading .env files, private keys and credential files (through the Read and Grep tools). Each read " +
+    'waits for the filter: on a slow computer, it can add a small delay.',
+  guardFileBlocks: 'Sensitive file',
   guardRetry: 'Try again',
   guardAccountOk: 'Protected',
   guardAccountMissing: 'No filter',
   guardTest: 'Test some text',
   guardTestHint: 'Paste a snippet to see whether the filter would block it. The text is not saved or sent.',
   guardTestPlaceholder: 'Paste a sample prompt here',
-  guardTestPass: 'Would go through: no personal data found.',
+  guardTestPass: 'Would go through: no personal data or secrets found.',
   guardTestBlock: (kinds) => `Would be blocked: ${kinds}.`,
   guardTestUnticked: (kinds) => `Also found ${kinds}, but it is unticked.`,
   guardTestOnlyUnticked: (kinds) => `Would go through: found ${kinds}, but it is unticked.`,

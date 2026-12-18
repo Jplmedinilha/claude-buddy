@@ -51,7 +51,7 @@ export function toggleIntegration(on: boolean, accounts: readonly Account[], t: 
  * Liga ou desliga o filtro de dados pessoais em todas as contas. Devolve se ele ficou ligado: sem contas ou sem o Node,
  * não liga. Conta que falha (settings.json inválido) aparece numa caixa; as outras ficam com o filtro.
  */
-export function toggleGuard(on: boolean, accounts: readonly Account[], t: Strings): boolean {
+export function toggleGuard(on: boolean, accounts: readonly Account[], t: Strings, files = true): boolean {
   if (on && accounts.length === 0) {
     dialog.showErrorBox(t.noAccountsTitle, t.noAccountsText)
     return false
@@ -60,7 +60,7 @@ export function toggleGuard(on: boolean, accounts: readonly Account[], t: String
     dialog.showErrorBox(t.noNodeTitle, t.noNodeText)
     return false
   }
-  const r = on ? installGuardEverywhere(accounts, guardFile()) : uninstallGuardEverywhere(accounts)
+  const r = on ? installGuardEverywhere(accounts, guardFile(), files) : uninstallGuardEverywhere(accounts)
   if (r.failed.length > 0) dialog.showErrorBox(t.guardFailedTitle, r.failed.map((f) => `${f.label}: ${f.message}`).join('\n\n'))
   return on
 }

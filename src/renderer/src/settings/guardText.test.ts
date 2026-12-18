@@ -3,11 +3,11 @@ import { strings } from '../../../shared/i18n'
 import { blocksHint, guardTestResult, wouldBlock } from './guardText'
 
 const t = strings('pt')
-const on = { enabled: true, kinds: ['cpf', 'card'] as ('cpf' | 'card')[] }
+const on = { enabled: true, kinds: ['cpf', 'card'] as ('cpf' | 'card')[], files: true }
 
 describe('guardTestResult', () => {
   it('nada achado: passaria', () => {
-    expect(guardTestResult([], on, t)).toBe('Passaria: nenhum dado pessoal achado.')
+    expect(guardTestResult([], on, t)).toBe('Passaria: nenhum dado pessoal ou segredo achado.')
   })
   it('tipo marcado: seria barrado; e avisa do que achou desmarcado', () => {
     expect(guardTestResult(['cpf'], on, t)).toBe('Seria barrado: CPF.')
@@ -31,5 +31,8 @@ describe('blocksHint', () => {
       '2 × CPF, 1 × E-mail. Guarda só a hora e o tipo de dado, nunca o texto.'
     )
     expect(blocksHint({ total: 0, kinds: {} }, t)).toBe('Guarda só a hora e o tipo de dado, nunca o texto.')
+    expect(blocksHint({ total: 2, kinds: { file: 1, secret: 1 } }, t)).toBe(
+      '1 × Chaves de API e tokens, 1 × Arquivo sensível. Guarda só a hora e o tipo de dado, nunca o texto.'
+    )
   })
 })

@@ -138,14 +138,15 @@ export const refreshGuardCopy = (guardFile: string): void => refreshCopy(guardFi
 // ---------- filtro de dados pessoais ----------
 
 /**
- * Copia o filtro e o registra no `UserPromptSubmit` de cada conta, com a pasta dela no comando (a mesma regra da
- * integração). Conta que falha (JSON inválido) aparece em `failed`; as outras seguem.
+ * Copia o filtro e o registra no `UserPromptSubmit` de cada conta (e, com `files`, no `PreToolUse` do Read e do Grep),
+ * com a pasta dela no comando (a mesma regra da integração). Conta que falha (JSON inválido) aparece em `failed`; as outras
+ * seguem.
  */
-export function installGuardEverywhere(accounts: readonly Account[], guardFile: string): EverywhereResult {
+export function installGuardEverywhere(accounts: readonly Account[], guardFile: string, files = false): EverywhereResult {
   mkdirSync(dirname(guardFile), { recursive: true })
   writeFileSync(guardFile, guardSource)
   return everywhere(accounts, (acc) =>
-    updateSettingsFile(settingsPath(acc.dir), (s) => mergeGuard(s, hookCommand(guardFile, acc.dir)))
+    updateSettingsFile(settingsPath(acc.dir), (s) => mergeGuard(s, hookCommand(guardFile, acc.dir), files))
   )
 }
 
@@ -157,10 +158,10 @@ export const uninstallGuardEverywhere = (accounts: readonly Account[]): Everywhe
  * Grava o que o filtro procura e em que idioma ele avisa (`buddy-guard.json`, ao lado da cópia). Lido a cada prompt:
  * mudar os tipos vale na hora, sem regravar o settings.json das contas. Troca atômica: o hook nunca lê meio arquivo.
  */
-export function writeGuardConfig(configFile: string, kinds: readonly GuardKind[], lang: Lang): void {
+export function writeGuardConfig(configFile: string, kinds: readonly GuardKind[], lang: Lang, files = true): void {
   try {
     mkdirSync(dirname(configFile), { recursive: true })
-    writeFileSync(`${configFile}.tmp`, JSON.stringify({ kinds, lang }))
+    writeFileSync(`${configFile}.tmp`, JSON.stringify({ kinds, lang, files }))
     renameRetrying(`${configFile}.tmp`, configFile)
   } catch (err) {
     console.warn('[filtro] falha ao gravar a configuração:', err)

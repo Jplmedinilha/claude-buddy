@@ -123,8 +123,19 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 ### Filtro de dados pessoais
 
 - Spec: `docs/superpowers/specs/2026-12-17-filtro-dados-pessoais-design.md`.
-- **Tudo no hook:** `hooks/buddy-guard.js` detecta sozinho (CPF, cartão, e-mail, telefone), sem rede e sem o app aberto.
-  Achou: stderr com o tipo (nunca o valor), `POST /event` com `PromptBlocked` e código 2. O widget só anima.
+- **Tudo no hook:** `hooks/buddy-guard.js` detecta sozinho (CPF, CNPJ, cartão, e-mail, telefone e segredos), sem rede e
+  sem o app aberto. Achou: stderr com o tipo (nunca o valor), `POST /event` com `PromptBlocked` e código 2. O widget só
+  anima. `find(text, kinds)` devolve os trechos (`{ kind, start, end }`); `detect` só os tipos.
+- **Detector novo:** um par `[regra, conferência]` em `DETECTORS`, o tipo em `KINDS`, `GUARD_KINDS`, `NAMES` e nos textos
+  (`guardKinds`, `guardKindHints`). Regra com prefixo começa só no início de uma palavra (lookbehind) e tem tamanho
+  limitado; acrescente o caso ruim dela ao teste de desempenho. Segredos de teste vão montados aos pedaços (`join`), senão
+  o scanner do GitHub barra o push.
+- **Arquivos sensíveis (`files`):** com ele ligado, `mergeGuard(…, files)` registra também um `PreToolUse` com o matcher
+  `GUARD_TOOLS` (`Read|Grep`). O hook confere só o caminho (`file_path`, `path`, `glob`) contra `isSecretFile`; nunca abre o
+  arquivo. Barrar sai com 2 e o stderr vai para o Claude (só o nome do arquivo). Desligado, o `PreToolUse` nem é
+  registrado: cada leitura esperaria o `node` abrir à toa. Mudar `files` regrava o `settings.json` das contas.
+- **Tipos novos para quem já salvou:** `Settings.guardSeen` guarda os tipos que a tela já mostrava; ao carregar,
+  `withNewKinds` liga os que surgiram depois (arquivo sem `guardSeen` = os da 0.6.x, `LEGACY_GUARD_KINDS`).
 - **Na dúvida, bloqueia:** entrada estranha ou erro saem com 2. Só o timeout do Claude Code (10 s) deixa o prompt passar.
 - **Padrão:** ligado, com todos os tipos (`DEFAULT_GUARD`, `DEFAULT_KINDS` no hook). Na abertura, `ensureGuardIn` só
   instala se o `node` estiver no PATH. A tela recebe a situação conta por conta (`guardAccounts`) e avisa em destaque a
@@ -136,8 +147,8 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   O main lê com `readGuardBlocks` (`readBlocks` em `shared/guard.ts`): conta os últimos 7 dias e apaga o que passou de 30.
   `PromptBlocked` da conta ativa faz o main mandar a tela de novo (`pushSettings`).
 - **Tentar de novo:** a ação `retryGuard` instala de novo nas contas que faltam, com a mesma caixa de erro de ligar.
-- **Os tipos ligados e o idioma** ficam em `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido a cada
-  prompt. Mudar um tipo não regrava o `settings.json` das contas.
+- **Os tipos ligados, o idioma e `files`** ficam em `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido
+  a cada prompt. Mudar um tipo não regrava o `settings.json` das contas.
 - **Registro à parte da integração:** `mergeGuard`/`removeGuard`/`guardCommands` em `scripts/hooks.mjs` reconhecem
   `buddy-guard.js`; os do `buddy-hook.js` não mexem nele. **Nunca** ponha `async` no filtro: o Claude Code precisa esperar.
 - A lista de tipos existe no hook (`KINDS`) e em `shared/guard.ts` (`GUARD_KINDS`). `integration.test.ts` confere que são
@@ -221,6 +232,8 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - **Filtro (`hooks/buddy-guard.js`):**
   - CommonJS e sem dependências, como o outro hook. Nunca escreve em stdout.
   - O prompt nunca é gravado, logado nem enviado; ao widget vão só o evento, a sessão e a pasta da conta.
+  - No `PreToolUse`, lê só o caminho do `tool_input`, nunca o conteúdo do arquivo.
+  - O registro (`buddy-guard-log.jsonl`) leva só a hora e os tipos.
   - Regras sem backtracking catastrófico: há teste de 1 MB em menos de 1 s.
 - **Token:**
   - Relido de `<pasta da conta ativa>/.credentials.json` (`claudeAiOauth.accessToken`) a cada consulta. Só o da conta ativa.

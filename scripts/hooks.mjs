@@ -98,15 +98,21 @@ export function upgradeHooks(settings) {
   return out
 }
 
+/** As ferramentas cuja leitura o filtro de arquivos sensíveis confere (as que dizem o caminho do arquivo). */
+export const GUARD_TOOLS = 'Read|Grep'
+
 /**
- * Põe o filtro de dados pessoais no `UserPromptSubmit` (trocando versões antigas dele). **Síncrono**, sem `async`: o
- * Claude Code espera a resposta para decidir se o prompt vai. Os outros hooks ficam. Não altera `settings`.
+ * Põe o filtro de dados pessoais no `UserPromptSubmit` (trocando versões antigas dele) e, com `files`, no `PreToolUse` de
+ * `GUARD_TOOLS`. **Síncrono**, sem `async`: o Claude Code espera a resposta para decidir se o prompt (ou a leitura) vai.
+ * Sem `files`, o `PreToolUse` nem é registrado: cada Read esperaria o `node` abrir à toa. Os outros hooks ficam. Não
+ * altera `settings`.
  */
-export function mergeGuard(settings, command) {
+export function mergeGuard(settings, command, files = false) {
   const out = strip(settings, isGuard)
   out.hooks ??= {}
-  const group = { hooks: [{ type: 'command', command, timeout: GUARD_TIMEOUT_S }] }
-  out.hooks.UserPromptSubmit = [...(out.hooks.UserPromptSubmit ?? []), group]
+  const group = () => ({ hooks: [{ type: 'command', command, timeout: GUARD_TIMEOUT_S }] })
+  out.hooks.UserPromptSubmit = [...(out.hooks.UserPromptSubmit ?? []), group()]
+  if (files) out.hooks.PreToolUse = [...(out.hooks.PreToolUse ?? []), { matcher: GUARD_TOOLS, ...group() }]
   return out
 }
 

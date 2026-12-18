@@ -9,7 +9,8 @@ export declare function ourCommands(settings: Settings): string[]
 export declare function mergeHooks(settings: Settings, command: string): Settings
 export declare function upgradeHooks(settings: Settings): Settings
 export declare const GUARD_TIMEOUT_S: number
-export declare function mergeGuard(settings: Settings, command: string): Settings
+export declare const GUARD_TOOLS: string
+export declare function mergeGuard(settings: Settings, command: string, files?: boolean): Settings
 export declare function removeGuard(settings: Settings): Settings
 export declare function guardCommands(settings: Settings): string[]
 export declare function updateSettingsFile(

@@ -5,10 +5,12 @@ import {
   DEFAULT_GUARD,
   GUARD_KINDS,
   GUARD_TEST_MAX,
+  LEGACY_GUARD_KINDS,
   guardMissing,
   parseGuard,
   parseGuardTest,
-  readBlocks
+  readBlocks,
+  withNewKinds
 } from './guard'
 
 describe('readBlocks', () => {
@@ -40,17 +42,22 @@ describe('readBlocks', () => {
 
 describe('parseGuard', () => {
   it('aceita a preferência inteira e põe os tipos na ordem da tela', () => {
-    expect(parseGuard({ enabled: true, kinds: ['email', 'cpf'] })).toEqual({ enabled: true, kinds: ['cpf', 'email'] })
+    expect(parseGuard({ enabled: true, kinds: ['email', 'cpf'], files: false })).toEqual({
+      enabled: true,
+      kinds: ['cpf', 'email'],
+      files: false
+    })
     expect(parseGuard(DEFAULT_GUARD)).toEqual(DEFAULT_GUARD)
   })
   it('descarta tipo desconhecido ou repetido', () => {
-    expect(parseGuard({ enabled: false, kinds: ['rg', 'card', 'card'] })).toEqual({ enabled: false, kinds: ['card'] })
+    expect(parseGuard({ enabled: false, kinds: ['rg', 'card', 'card'] })).toEqual({ enabled: false, kinds: ['card'], files: true })
   })
   it('recusa o que não tem o formato', () => {
     expect(parseGuard(null)).toBeNull()
     expect(parseGuard('on')).toBeNull()
     expect(parseGuard({ enabled: 'sim', kinds: [] })).toBeNull()
     expect(parseGuard({ enabled: true })).toBeNull()
+    expect(parseGuard({ enabled: true, kinds: [], files: 'sim' })).toBeNull()
   })
   it('guardMissing: com o filtro ligado, as contas sem ele; desligado, nenhuma', () => {
     const list = [
@@ -65,7 +72,32 @@ describe('parseGuard', () => {
     expect(parseGuardTest('x'.repeat(GUARD_TEST_MAX + 1))).toBeNull()
     expect(parseGuardTest(42)).toBeNull()
   })
-  it('começa ligado, procurando todos os tipos', () => {
-    expect(DEFAULT_GUARD).toEqual({ enabled: true, kinds: [...GUARD_KINDS] })
+  it('começa ligado, procurando todos os tipos e barrando os arquivos sensíveis', () => {
+    expect(DEFAULT_GUARD).toEqual({ enabled: true, kinds: [...GUARD_KINDS], files: true })
+  })
+})
+
+describe('withNewKinds (migração de quem salvou antes)', () => {
+  it('sem `seen` (0.6.x): CNPJ e segredos vêm ligados, e o que a pessoa desmarcou continua desmarcado', () => {
+    const saved = { enabled: true, kinds: ['cpf', 'card'] as const, files: true }
+    expect(withNewKinds({ ...saved, kinds: [...saved.kinds] }, undefined).kinds).toEqual(['cpf', 'cnpj', 'card', 'secret'])
+  })
+  it('com `seen` atual, não liga nada: o que está desmarcado foi escolha da pessoa', () => {
+    const prefs = { enabled: true, kinds: ['cpf' as const], files: false }
+    expect(withNewKinds(prefs, [...GUARD_KINDS])).toEqual(prefs)
+  })
+  it('não liga o filtro desligado, só os tipos', () => {
+    expect(withNewKinds({ enabled: false, kinds: [], files: true }, LEGACY_GUARD_KINDS)).toEqual({
+      enabled: false,
+      kinds: ['cnpj', 'secret'],
+      files: true
+    })
+  })
+})
+
+describe('readBlocks: arquivo sensível', () => {
+  it('conta a leitura barrada de arquivo como `file`', () => {
+    const now = 50 * 86_400_000
+    expect(readBlocks(JSON.stringify({ at: now - 1, kinds: ['file'] }), now).week).toEqual({ total: 1, kinds: { file: 1 } })
   })
 })

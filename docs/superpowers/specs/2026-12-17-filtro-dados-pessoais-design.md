@@ -136,3 +136,28 @@ O bonequinho da sessão reage: põe uma folha numa fragmentadora de papel, as ti
 - **Contador:** "Prompts barrados nos últimos 7 dias", com o detalhe por tipo. O hook anota `{ at, kinds }` em
   `buddy-guard-log.jsonl` ao lado dele, só quando barra por dado achado (a falha de conferência não conta). O main lê
   ao montar a tela e regrava sem as linhas de mais de 30 dias. Funciona com o widget fechado: quem anota é o hook.
+
+### 0.7.0: segredos, CNPJ e arquivos sensíveis
+Tira dos "Não objetivos" os segredos e parte do "O que o Claude lê pelas ferramentas".
+- **`secret`:** só formatos com prefixo fixo, para ter pouco falso positivo: chave privada (`-----BEGIN … PRIVATE KEY-----`),
+  AWS (`AKIA`/`ASIA`), GitHub (`ghp_`… e `github_pat_`), GitLab (`glpat-`), Anthropic e OpenAI (`sk-` com 32+), Slack
+  (`xox?-`), Google (`AIza`), Stripe (`sk_live_`, `rk_live_`), npm (`npm_`), JWT e `AccountKey=` do Azure. Chave com
+  `example` (as da documentação) não conta. Senha solta (`password=…`) fica de fora: daria falso positivo demais.
+- **`cnpj`:** numérico e alfanumérico (emitido desde julho de 2026: 12 posições de dígitos e maiúsculas e 2 dígitos
+  verificadores; cada caractere vale o ASCII menos 48). Com letras, só formatado: 14 maiúsculas soltas são um
+  identificador qualquer com frequência demais.
+- **Trechos:** `find(text, kinds)` devolve `{ kind, start, end }` de cada trecho; `detect` passa a usar ele. Prepara o
+  mascarar do plano `2026-12-18-filtro-dados-sensiveis` (0.8.0).
+- **Arquivos sensíveis (`GuardPrefs.files`, padrão ligado):** o mesmo script vira também um `PreToolUse` síncrono com o
+  matcher `Read|Grep`. Ele olha só o caminho (`file_path` no Read; `path` e `glob` no Grep) e barra `.env` e `.env.*`
+  (menos os modelos `.example`, `.sample`, `.template`, `.dist`, `.default(s)`), `id_rsa`/`id_dsa`/`id_ecdsa`/`id_ed25519`,
+  `.git-credentials`, `.netrc`, `.pgpass`, `credentials`, `credentials.json`, `.credentials.json` e as extensões `.pem`,
+  `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.kdbx` e `.ppk`. Sai com 2 e o stderr vai para o Claude, com o nome do
+  arquivo e o pedido de não tentar outro caminho. Anota `file` no registro e avisa o widget (`PromptBlocked`).
+  - **Custo:** síncrono, cada Read e Grep espera o `node` abrir (até ~1 s com antivírus corporativo). Por isso o
+    `PreToolUse` só é registrado com `files` ligado, e o Bash fica de fora (é a ferramenta mais usada, e conferir um
+    comando de shell por nome de arquivo é frágil). `cat .env` pelo Bash continua passando.
+- **Migração:** `Settings.guardSeen` guarda os tipos que a tela já mostrava. Ao carregar, `withNewKinds` liga os tipos
+  que surgiram depois; quem salvou na 0.6.x (sem `guardSeen`) ganha CNPJ e segredos ligados, e o que desmarcou continua
+  desmarcado. Preferência sem `files` (0.6.x) fica com os arquivos ligados. Na abertura, `ensureGuardIn` regrava as contas
+  e registra o `PreToolUse` em quem já tinha o filtro.

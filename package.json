@@ -1,6 +1,6 @@
 {
   "name": "claude-buddy",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "description": "Widget flutuante de uso do Claude com um bonequinho pixel art",
   "private": true,
   "main": "./out/main/index.js",

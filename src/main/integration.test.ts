@@ -236,6 +236,20 @@ describe('filtro de dados pessoais nas contas', { timeout: 30_000 }, () => {
     expect(installGuardEverywhere(list, guard).backups).toEqual([])
   })
 
+  it('com os arquivos sensíveis, registra o PreToolUse do Read e do Grep; sem eles, tira', () => {
+    const { list, guard } = accounts()
+    const preTool = (dir: string): { matcher?: string; hooks: { command: string }[] }[] =>
+      (read(join(dir, 'settings.json')).hooks?.PreToolUse ?? []) as { matcher?: string; hooks: { command: string }[] }[]
+    installGuardEverywhere(list, guard, true)
+    for (const acc of list) {
+      expect(preTool(acc.dir)).toContainEqual(SONAR)
+      expect(preTool(acc.dir).find((g) => g.hooks[0].command.includes('buddy-guard.js'))?.matcher).toBe('Read|Grep')
+    }
+    expect(guardState(list)).toBe('all')
+    installGuardEverywhere(list, guard, false)
+    for (const acc of list) expect(preTool(acc.dir)).toEqual([SONAR])
+  })
+
   it('desligar a integração não tira o filtro, e desligar o filtro não tira a integração', () => {
     const { list, guard } = accounts()
     const hook = join(dirname(guard), 'buddy-hook.js')
@@ -287,9 +301,9 @@ describe('filtro de dados pessoais nas contas', { timeout: 30_000 }, () => {
   it('grava a configuração que o hook lê (tipos e idioma)', () => {
     const { config } = accounts()
     writeGuardConfig(config, ['cpf', 'email'], 'en')
-    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ kinds: ['cpf', 'email'], lang: 'en' })
+    expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ kinds: ['cpf', 'email'], lang: 'en', files: true })
     const hook = createRequire(import.meta.url)('../../hooks/buddy-guard.js') as { readConfig(f: string): unknown }
-    expect(hook.readConfig(config)).toEqual({ kinds: ['cpf', 'email'], lang: 'en' })
+    expect(hook.readConfig(config)).toEqual({ kinds: ['cpf', 'email'], lang: 'en', files: true })
   })
 
   it('atualiza uma cópia antiga do filtro, e não cria cópia que não existia', () => {
