@@ -72,8 +72,11 @@ import { parseGuardTest } from '../shared/guard'
 import { HEADPHONES_GRACE_MS, MusicTracker } from '../shared/music'
 import { MEETING_GRACE_MS, MeetingTracker } from '../shared/meeting'
 import { startMediaWatcher, type WatchFlags } from './media'
+import { createFlightControl, type FlightControl } from './flight'
 
 let win: BrowserWindow | null = null
+/** O boneco jogado pela tela. */
+let flight: FlightControl | null = null
 /** A tela de configurações, quando aberta. */
 let settingsWin: BrowserWindow | null = null
 let tray: Tray | null = null // referência global para o GC não sumir com o ícone
@@ -115,6 +118,7 @@ function setCrew(next: CrewMember[]): void {
   if (sameCrew(next, crew)) return
   crew = next
   send('buddy:crew', crew)
+  flight?.crew(crew)
 }
 
 /** Relê o settings.json das contas e avisa o renderer quando o aviso da integração deve aparecer ou sumir. */
@@ -341,15 +345,28 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('resume', checkSoon)
     powerMonitor.on('unlock-screen', checkSoon)
     app.on('before-quit', () => poller?.stop())
-    let watcher: { stop(): void } | null = null
-    let watching: WatchFlags = { music: false, meeting: false, fullscreen: false }
+    let watcher: ReturnType<typeof startMediaWatcher> | null = null
+    let watching: WatchFlags = { music: false, meeting: false, fullscreen: false, windows: false }
+    // O último pedido de janelas: quando o watcher é trocado, o novo recebe o mesmo pedido.
+    let windowsAsk = false
     // Escondido, ninguém vê o fone: não lê o Spotify. A reunião continua: a luz "no ar" fica no card.
     // Tela cheia só importa para a faixa da barra de tarefas (ela some junto com a barra).
     const wanted = (): WatchFlags => ({
       music: settings.music && !settings.hideBuddy,
       meeting: settings.meeting,
-      fullscreen: settings.taskbar
+      fullscreen: settings.taskbar,
+      // Só o boneco jogado precisa das janelas, e só se ele pode ser jogado e está à vista.
+      windows: settings.life.poke && !settings.clickThrough && !settings.hideBuddy
     })
+    /** Liga ou desliga a varredura das janelas (a jogada do boneco usa); a posição chega em `windows`. */
+    const watchWindows = (on: boolean): void => {
+      windowsAsk = on
+      watcher?.watchWindows(on)
+    }
+    const toss = createFlightControl({ win, watchWindows })
+    flight = toss
+    toss.crew(crew)
+    app.on('before-quit', toss.stop)
     const applyWatcher = (): void => {
       const want = wanted()
       if (!want.music) {
@@ -363,15 +380,22 @@ if (!app.requestSingleInstanceLock()) {
         sendMeeting()
       }
       if (!want.fullscreen) place.setFullscreen(false)
-      // Um processo só para as três leituras: mudou o que ler, reinicia com as flags novas.
-      const same = want.music === watching.music && want.meeting === watching.meeting && want.fullscreen === watching.fullscreen
-      if (mock || same) return
-      watching = want
+      // Um processo só para as quatro leituras: mudou o que ler, reinicia com as flags novas.
+      // No mock, o processo só lê as janelas: música e reunião vêm do mock.
+      const run: WatchFlags = mock ? { music: false, meeting: false, fullscreen: false, windows: want.windows } : want
+      const same =
+        run.music === watching.music &&
+        run.meeting === watching.meeting &&
+        run.fullscreen === watching.fullscreen &&
+        run.windows === watching.windows
+      if (same) return
+      watching = run
       watcher?.stop()
       watcher =
-        want.music || want.meeting || want.fullscreen
-          ? startMediaWatcher(want, { media: onMedia, meeting: onMeeting, fullscreen: place.setFullscreen })
+        run.music || run.meeting || run.fullscreen || run.windows
+          ? startMediaWatcher(run, { media: onMedia, meeting: onMeeting, fullscreen: place.setFullscreen, windows: toss.windows })
           : null
+      if (windowsAsk) watcher?.watchWindows(true)
     }
     applyWatcher()
     app.on('before-quit', () => watcher?.stop())
@@ -469,6 +493,7 @@ if (!app.requestSingleInstanceLock()) {
           settings.clickThrough = c.value
           saveSettings(settings)
           mouse.apply()
+          applyWatcher()
           // O widget também precisa saber: sem click-through, os bonecos ganham área clicável.
           sendPrefs()
           return
@@ -477,6 +502,7 @@ if (!app.requestSingleInstanceLock()) {
           break
         case 'life':
           settings.life = c.value
+          applyWatcher()
           break
         case 'hideBuddy':
           settings.hideBuddy = c.value

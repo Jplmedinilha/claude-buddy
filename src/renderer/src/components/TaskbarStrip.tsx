@@ -5,6 +5,7 @@ import { beerTime, restAnim } from '../../../shared/life'
 import type { CrewMember, MeetingState, MusicState, UsageSnapshot } from '../../../shared/types'
 import type { DayLabel } from '../../../shared/workday'
 import { FIVE_H, usageDetail, usageNotice, WEEK, withAccount, workdayText } from '../format'
+import { useGrab } from '../grab'
 import { interactive } from '../interactive'
 import { useNaps, type CelebrateRequest, type CrewVibe, type SlotRequest } from '../life'
 import { animationFor, type AnimName } from '../sprites'
@@ -31,6 +32,8 @@ interface StripBuddyProps {
   asleep: boolean
   startle: number
   onWake: () => void
+  /** Jogado pela tela: invisível aqui (veja `Buddy`). */
+  away: boolean
 }
 
 /** Onde ele dorme na faixa: na cadeira de praia. */
@@ -45,18 +48,17 @@ const POKE_H = 22
  * ficar nítida.
  */
 function StripBuddy(props: Readonly<StripBuddyProps>) {
-  const { stage, slot, unit, scale, forceMotion, music, meeting, vibe, asleep, startle, onWake } = props
+  const { stage, slot, unit, scale, forceMotion, music, meeting, vibe, asleep, startle, onWake, away } = props
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const pokeRef = useRef<HTMLDivElement>(null)
   const musicRef = useRef(music)
   const meetingRef = useRef(meeting)
   const forceMotionRef = useRef(forceMotion)
   const vibeRef = useRef(vibe)
   const asleepRef = useRef(asleep)
   const onWakeRef = useRef(onWake)
+  const awayRef = useRef(away)
   const track = useRef(new PokeTrack()).current
   const nowRef = useRef<AnimName>('idle')
-  const hovered = useRef(false)
 
   useEffect(() => {
     musicRef.current = music
@@ -65,19 +67,31 @@ function StripBuddy(props: Readonly<StripBuddyProps>) {
     vibeRef.current = vibe
     asleepRef.current = asleep
     onWakeRef.current = onWake
-  }, [music, meeting, forceMotion, vibe, asleep, onWake])
+    awayRef.current = away
+  }, [music, meeting, forceMotion, vibe, asleep, onWake, away])
 
   const firstStartle = useRef(startle)
   useEffect(() => {
     if (startle !== firstStartle.current) track.startle(performance.now())
   }, [startle, track])
 
-  useEffect(
-    () => () => {
-      if (hovered.current) window.buddy.setInteractive(false)
-    },
-    []
-  )
+  const side = (ART * unit) / scale
+  const art = unit / scale
+  const wake = (): void => {
+    if (asleepRef.current) onWakeRef.current()
+  }
+  const onPoke = (): void => {
+    if (track.poke(performance.now(), nowRef.current)) wake()
+  }
+  const { area, boxRef, frame: grabFrame } = useGrab({
+    slot,
+    away,
+    clickable: vibe.clickable,
+    size: side,
+    forceMotion,
+    onClick: onPoke,
+    onGrab: wake
+  })
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -92,28 +106,14 @@ function StripBuddy(props: Readonly<StripBuddyProps>) {
     let start = 0
     let drawn = ''
     let transform = ''
-    let pokeBox = ''
     let raf = 0
 
     const tick = (t: number): void => {
       raf = requestAnimationFrame(tick)
       const pose = stage.pose(slot, t)
-      canvas.style.visibility = pose ? 'visible' : 'hidden'
-      const area = pokeRef.current
-      // Passeando (ou sumido), a área clicável some: o mouse parado não pode ficar preso nela.
-      const walking = !pose || stage.trip(slot) !== null
-      if (area) {
-        const box = walking ? 'none' : `translate(${snap(pose.x)}px, ${snap(pose.y)}px)`
-        if (box !== pokeBox) {
-          pokeBox = box
-          area.style.display = walking ? 'none' : ''
-          if (!walking) area.style.transform = box
-          if (walking && hovered.current) {
-            hovered.current = false
-            window.buddy.setInteractive(false)
-          }
-        }
-      }
+      canvas.style.visibility = pose && !awayRef.current ? 'visible' : 'hidden'
+      const place = pose && { feet: { x: pose.x + side / 2, y: pose.y + side }, box: { x: snap(pose.x), y: snap(pose.y) } }
+      grabFrame(place, stage.trip(slot) !== null)
       if (!pose) return
       const vibe = vibeRef.current
       const override = track.override(t)
@@ -149,20 +149,14 @@ function StripBuddy(props: Readonly<StripBuddyProps>) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [stage, slot, unit, scale, track])
+  }, [stage, slot, unit, scale, side, track, grabFrame])
 
-  const side = (ART * unit) / scale
-  const art = unit / scale
-  const onPoke = (): void => {
-    if (!track.poke(performance.now(), nowRef.current)) return
-    if (asleepRef.current) onWakeRef.current()
-  }
   return (
     <>
       <canvas ref={canvasRef} className="strip__buddy" style={{ width: side, height: side, visibility: 'hidden' }} aria-hidden="true" />
       {vibe.clickable ? (
         <div
-          ref={pokeRef}
+          ref={boxRef}
           className="poke"
           style={{ display: 'none', width: side, height: side, pointerEvents: 'none' }}
         >
@@ -174,18 +168,9 @@ function StripBuddy(props: Readonly<StripBuddyProps>) {
               top: (ART - POKE_H) * art,
               width: POKE_W * art,
               height: POKE_H * art,
-              pointerEvents: 'auto',
-              cursor: 'pointer'
+              pointerEvents: 'auto'
             }}
-            onClick={onPoke}
-            onPointerEnter={() => {
-              hovered.current = true
-              interactive.onPointerEnter()
-            }}
-            onPointerLeave={() => {
-              hovered.current = false
-              interactive.onPointerLeave()
-            }}
+            {...area}
           />
         </div>
       ) : null}
@@ -239,6 +224,8 @@ interface StripProps {
   party: CelebrateRequest | null
   napNow: SlotRequest | null
   stretchNow: SlotRequest | null
+  /** O boneco jogado pela tela. */
+  away: ReadonlySet<number>
   /** A linha do expediente na base da pílula (`null` = não aparece). */
   workday: { label: DayLabel; ratio: number } | null
 }
@@ -249,7 +236,7 @@ interface StripProps {
  */
 export function TaskbarStrip(props: Readonly<StripProps>) {
   const { usage, now, crew, height, roof, scale, locked, hideBuddy, forceMotion, music, meeting, setup, lang, maxBuddies } = props
-  const { vibe, party, napNow, stretchNow, workday } = props
+  const { vibe, party, napNow, stretchNow, away, workday } = props
   const t = strings(lang)
   const layout = stripLayout(height, scale, !hideBuddy, roof, maxBuddies)
   const stageRef = useRef<StripStage | null>(null)
@@ -346,6 +333,7 @@ export function TaskbarStrip(props: Readonly<StripProps>) {
               asleep={asleep.has(m.slot)}
               startle={startles[m.slot] ?? 0}
               onWake={() => wake(m.slot)}
+              away={away.has(m.slot)}
             />
           ))
         : null}

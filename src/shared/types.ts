@@ -4,6 +4,7 @@ import type { ResolvedTheme, SettingChange, SettingsAction, SettingsView } from 
 import type { ShowLevel, Workday } from './workday'
 import type { FastClock } from './clock'
 import type { GuardKind } from './guard'
+import type { Away, FlightLook, Grab, Point } from './flight'
 
 export const BUDDY_STATES = [
   'idle',
@@ -160,6 +161,21 @@ export interface BuddyApi {
   drag(active: boolean): void
   /** Painel de debug: abre a tela de configurações com as novidades destacadas, como depois de atualizar. */
   showNews(): void
+
+  // O boneco jogado pela tela.
+  /** Agarrou um boneco: a janelinha do voo o leva no cursor. Com ele já no ar, o main ignora. */
+  grab(g: Grab): void
+  /** Soltou: ele voa, cai e volta a pé. */
+  throwBuddy(slot: number): void
+  /** Os pés do boneco agarrado, na janela do widget (o alvo da volta). `null` = ele saiu do widget: o voo acaba. */
+  buddyHome(slot: number, p: Point | null): void
+  /** Um boneco saiu do lugar ou voltou. A volta vem em todo fim de voo, mesmo sem a saída antes. */
+  onAway(cb: (away: Away) => void): () => void
+
+  // Janelinha do voo (o main só aceita `flightReady` vindo dela).
+  onFlight(cb: (look: FlightLook) => void): () => void
+  /** Assinou o canal, ou o desenho novo já está na tela. */
+  flightReady(): void
 
   // Tela de configurações (o main só aceita estes pedidos vindos dela).
   /** O estado de tudo que a tela mostra; chega de novo a cada mudança. */

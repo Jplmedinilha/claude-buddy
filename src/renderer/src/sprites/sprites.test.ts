@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { boundsOf, colorOf, compose, fromMatrices, TINTS } from './draw'
-import { standing } from './parts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { boundsOf, colorOf, colorOfKey, compose, fromMatrices, TINTS } from './draw'
+import { standing, STAND_ORIGIN } from './parts'
+import type { FlightAnim } from '../../../shared/flight'
 import { BUDDY_LIMIT } from '../../../shared/prefs'
 import { BUDDY_STATES } from '../../../shared/types'
 import { ANIMATIONS, poseAt, TRANSITIONS } from './index'
@@ -129,5 +130,30 @@ describe('sentado na beirada do card', () => {
     const { perched } = await import('./perched')
     expect(perched.baseY).toBeLessThan(ART)
     expect(perched.baseY).toBeGreaterThan(ART - 6)
+  })
+})
+
+describe('jogado pela tela', () => {
+  /** Quantos pixels `r` tem cada quadro, contados pela cor pintada. */
+  const reds = (name: FlightAnim): number[] => {
+    const anim = ANIMATIONS[name]
+    return Array.from({ length: anim.frameCount }, (_, frame) => {
+      let count = 0
+      const ctx = { fillStyle: '', fillRect: () => (count += +(ctx.fillStyle === colorOfKey('r'))), drawImage: () => {} }
+      vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) })
+      anim.draw(ctx as unknown as CanvasRenderingContext2D, frame)
+      return count
+    })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each<FlightAnim>(['flailing', 'dizzy', 'angry', 'stomping'])('%s tem desenho, com a origem de quem está em pé', (name) => {
+    expect(ANIMATIONS[name].originX).toBe(STAND_ORIGIN)
+  })
+  it.each<FlightAnim>(['angry', 'stomping'])('%s: rosto vermelho em todos os quadros', (name) => {
+    for (const n of reds(name)) expect(n).toBeGreaterThan(0)
+  })
+  it('se debatendo no ar ele ainda não está bravo: nada de vermelho', () => {
+    expect(reds('flailing')).toEqual([0, 0, 0, 0])
   })
 })

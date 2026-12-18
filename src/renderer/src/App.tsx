@@ -28,6 +28,7 @@ import { AlertLevel, UsageCard } from './components/UsageCard'
 import { WorkdayBar } from './components/WorkdayBar'
 import { PLAY_SETUP, withDebug } from './debug'
 import type { ShowSpec } from './fireworks'
+import { useAway } from './grab'
 import type { CelebrateRequest, CrewVibe, SlotRequest } from './life'
 import type { Play } from './stage'
 
@@ -77,6 +78,7 @@ export function App() {
   /** Os fogos no ar (`n` troca o componente a cada show). */
   const [show, setShow] = useState<(ShowSpec & { n: number }) | null>(null)
   const [party, setParty] = useState<CelebrateRequest | null>(null)
+  const away = useAway()
   const [napNow, setNapNow] = useState<SlotRequest | null>(null)
   const [stretchNow, setStretchNow] = useState<SlotRequest | null>(null)
   /** Hora extra: desde quando (no relógio do expediente), zerada à meia-noite. */
@@ -262,7 +264,7 @@ export function App() {
   const card = cardFor(prefs.compact, label !== null)
   // Com os bonecos escondidos, a integração não muda nada na tela: o aviso não aparece.
   const setup = integrationMissing && !prefs.hideBuddy
-  const lifeProps = { vibe: stableVibe, party, napNow, stretchNow }
+  const lifeProps = { vibe: stableVibe, party, napNow, stretchNow, away }
 
   // Na faixa da barra de tarefas não cabe o painel de debug: ele só abre com o widget solto.
   if (prefs.taskbar) {

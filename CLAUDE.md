@@ -31,7 +31,7 @@ O **main é a fonte da verdade**. O renderer só desenha o que recebe por IPC.
 Claude Code ─hook─▶ hooks/buddy-hook.js ─POST 127.0.0.1:4747/event─▶ main (events.ts)
                                                                        │ SessionTracker → CrewMember[]
 api.anthropic.com/api/oauth/usage ◀─2 a 5 min─── main (usage.ts)       │ UsageSnapshot
-PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     │ MusicState, MeetingState (+ esconde a faixa)
+PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ MusicState, MeetingState (+ esconde a faixa)
                                                                        ▼
                                               preload (window.buddy) ─▶ renderer (React + canvas)
 ```
@@ -49,7 +49,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 ### IPC
 
-- Canais `buddy:*`. Do main para o renderer: `prefs` (inclusive a altura da barra e o `roof` no modo barra de tarefas), `usage`, `crew`, `music`, `meeting` e `integration` (falta ligar o hook em alguma conta). Do renderer para o main: `ready`, `interactive`, `interactive-always`, `drag` e `setup` (abre a janela de ativação da integração).
+- Canais `buddy:*`. Do main para o renderer: `prefs` (inclusive a altura da barra e o `roof` no modo barra de tarefas), `usage`, `crew`, `music`, `meeting`, `integration` (falta ligar o hook em alguma conta) e `away` (`{ slot, out }`: um boneco saiu do lugar ou voltou). Do renderer para o main: `ready`, `interactive`, `interactive-always`, `drag` e `setup` (abre a janela de ativação da integração), mais `grab`, `throw` e `home` (o boneco jogado; os três levam o `slot`). A janelinha do voo recebe `flight` (o desenho) e manda `flight-ready`.
 - Da tela de configurações: `settings-ready`, `set` (uma `SettingChange`), `settings-action` e `check-updates` (`invoke`, devolve o texto do resultado). Do main para ela: `settings` (um `SettingsView` inteiro a cada mudança).
 - O renderer assina os canais e chama `ready()`. Só então o main reenvia o estado atual.
 - Todo `ipcMain.on` confere quem mandou (`e.sender === win.webContents` no widget, `fromSettings(e)` na tela) e valida o valor recebido. A tela passa tudo por `parseSetting` (`shared/prefs.ts`).
@@ -90,7 +90,9 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 
 ### Música e reunião
 
-- O mesmo processo PowerShell (`main/media.ts`) lê música, reunião e tela cheia. O main passa o que ler em `BUDDY_MUSIC`, `BUDDY_MEETING` e `BUDDY_FULLSCREEN`, e `applyWatcher` reinicia o processo quando um deles muda. Linhas: `playing`, `paused` ou `none` para a música, `meeting <mic> <cam>` para a reunião e `fullscreen <0|1>` para a tela cheia.
+- O mesmo processo PowerShell (`main/media.ts`) lê música, reunião, tela cheia e, a pedido, as janelas. O main passa o que ler em `BUDDY_MUSIC`, `BUDDY_MEETING`, `BUDDY_FULLSCREEN` e `BUDDY_WINDOWS`, e `applyWatcher` reinicia o processo quando um deles muda. Linhas: `playing`, `paused` ou `none` para a música, `meeting <mic> <cam>` para a reunião e `fullscreen <0|1>` para a tela cheia.
+- **Janelas, só a pedido:** `BUDDY_WINDOWS` vale quando um boneco pode ser jogado: "Reagir ao clique" ligado, click-through desligado e bonecos à mostra. Sozinho, ele não lê nada: o processo abre a entrada padrão e espera. A leitura começa quando o main escreve `windows 1` ali e para com `windows 0`, que também apaga a última lista.
+- **A resposta:** lendo, o processo varre as janelas a cada 200 ms e escreve `windows l,t,r,b …` (pixels de tela, da frente para trás) só quando muda. `windows 1` zera o último valor, para a primeira resposta sempre sair. A linha `windows` sem retângulos quer dizer nenhuma janela útil: não deu para ler, ou não há nenhuma.
 - O script não usa `Add-Type` (chamaria o `csc.exe` a cada início): delegates com `System.Linq.Expressions` e P/Invoke com `DefinePInvokeMethod`. Ele vai como argumento, então não pode ter aspas duplas.
 - As regras ficam em `shared/music.ts` e `shared/meeting.ts`: tolerância de 5 s para tirar o fone e para sair da reunião. Entrar na reunião é imediato, e a câmera não tem tolerância.
 - **Uma camada só:** `overlayFor(music, meeting)` decide entre headset (reunião), fone (música) e nada. A reunião vence. Nunca desenhe as duas camadas juntas.
@@ -156,6 +158,16 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - `PromptBlocked` é o `GUARD_EVENT` (`shared/types.ts`), fora de `HOOK_EVENTS`/`EVENTS`. Vira `shredding` por `SHRED_MS`.
   Um `UserPromptSubmit` da mesma sessão até `BLOCK_RACE_MS` depois é o do `buddy-hook.js` chegando atrasado: ignorado.
 
+### Bonecos jogados pela tela
+
+- **Quem faz o quê:** `shared/flight.ts` é a simulação pura (voo, queda, tonto, volta a pé; tempo injetado). `main/flight.ts` a avança a cada 16 ms e move uma janelinha transparente (`createFlightWindow`) que desenha o boneco. `renderer/grab.ts` trata o mouse (clique ou arremesso, `GRAB_PX`) e esconde o boneco do widget. O palco (`stage.ts`) **não sabe do voo**: para ele o boneco continua no lugar.
+- **Um voo por boneco:** cada slot tem o próprio `createFlyer`, com simulação, intervalo e janelinha, então dá para jogar um com outro ainda voltando. O mesmo boneco só pode ser agarrado de novo depois de voltar. A leitura das janelas é uma só: liga no primeiro voo e desliga no último, e quem é jogado no meio começa com os telhados já lidos (`sky.roofs`), porque o PowerShell só responde quando algo muda.
+- **Um fim só:** todo voo acaba em `finish`; `finishAll` acaba com todos. Alguns exemplos: chegou em casa, solto com movimento reduzido, `home` nulo, widget escondido, página recarregada ou caída, monitor que mudou, tela bloqueada (o soltar não chegaria), janelinha fechada e o app fechando (`stop`). Ele para o intervalo, desliga a leitura se for o último no ar e manda `away` com `out: false`. Caminho novo de saída chama `finish`, não repete a limpeza. O boneco que some do widget (sessão encerrada, menos bonecos) avisa com `home` nulo.
+- **`flight-ready` e `away`:** a janelinha manda `flight-ready` ao assinar o canal (o main marca `loaded`) e depois a cada desenho novo que chega à tela. Destes, o main só age no primeiro depois do `grab` (`toss.away`): manda `away` com `out: true`, e o widget esconde o boneco. Antes disso, ele sumiria por uns quadros. O `out: false` vem em **todo** fim, até sem a saída antes, porque o renderer guarda por conta própria quem foi agarrado (`carried`) e só ele solta isso.
+- **`setBounds` a cada quadro:** entre monitores de escalas diferentes o Windows recalcula o tamanho da janelinha, então posição e tamanho vão juntos sempre.
+- **Janelas em DIP:** o PowerShell devolve pixels de tela. `screenToDipRect` vai no retângulo **inteiro**, pela escala de um monitor só: converter canto a canto erra quando o canto de baixo de uma janela maximizada já cai no monitor vizinho.
+- **Sem leitura, sem telhado:** a leitura liga no primeiro `grab` e desliga no último `finish`. Se ela não vier (PowerShell caído), ele cai até a barra de tarefas.
+
 ### Expediente e vida dos bonecos
 
 - **Regras puras em `shared/`:** `workday.ts` (horário, fases, marcos dos fogos, hora extra, textos da barra), `life.ts` (`BuddyLife`, `restAnim`, sexta-feira, lanterna), `mood.ts` (suor, pânico, reset da sessão) e `clock.ts` (o relógio acelerado do mock e os deslocamentos do debug). As preferências `workday` e `life` são objetos inteiros validados por `parseWorkday`/`parseLife`.
@@ -215,7 +227,7 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - As cenas a dois (`sprites/scenes.ts`) olham para a direita; o boneco da direita usa o mesmo desenho espelhado. A distância entre os dois fica em `SCENE_GAP` (`stage.ts`), e o desenho é feito para ela.
 - A música é uma camada por cima de qualquer animação (fone, balanço e notinhas). Não crie versões "dançando" dos sprites.
 - O headset da reunião também é uma camada (`sprites/headset.ts`). A haste do microfone passa por trás do que não é corpo (`Animation.covers`), então objeto novo na frente do rosto não precisa de ajuste. `headset.test.ts` confere todo quadro de `ANIMATIONS`: o headset cabe em 32×32, o microfone fica no rosto ou atrás de um objeto, e pelo menos um pixel da haste aparece.
-- `r` (vermelho) é o LED da webcam.
+- `r` (vermelho) é o LED da webcam e também o rosto do boneco bravo (`sprites/angry.ts`, só no voo e na volta). Não use em objeto novo, para não parecer o LED.
 - Sem balanço em `waving`, em `dizzy` e com movimento reduzido no Windows, exceto se "Forçar animações" estiver ligado.
 
 ## Restrições que não podem quebrar
@@ -248,7 +260,8 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
   - Porta ocupada não derruba o app.
 - **Renderer:** `contextIsolation`, `sandbox` e nada de `nodeIntegration`. A CSP é injetada só no build (`electron.vite.config.ts`), porque o HMR do dev precisa de script inline.
 - **Música:** só o status do Spotify (`playing`, `paused` ou `none`). Nunca ler, guardar ou mostrar o nome da música. O processo PowerShell encerra sozinho quando o app fecha (confere `BUDDY_PARENT`).
-- **Reunião:** só se o Teams está com o microfone ou a câmera abertos (`LastUsedTimeStart` e `LastUsedTimeStop` no `ConsentStore` do registro, que viram `0` ou `1`). Nunca ler, guardar ou mostrar o nome da reunião, os participantes, o áudio ou o vídeo. Um processo PowerShell só para música, reunião e tela cheia.
+- **Reunião:** só se o Teams está com o microfone ou a câmera abertos (`LastUsedTimeStart` e `LastUsedTimeStop` no `ConsentStore` do registro, que viram `0` ou `1`). Nunca ler, guardar ou mostrar o nome da reunião, os participantes, o áudio ou o vídeo. Um processo PowerShell só para música, reunião, tela cheia e janelas.
+- **Janelas:** só posição e tamanho (`DwmGetWindowAttribute`, sem a sombra). Nunca título, programa ou conteúdo; nada guardado nem logado. Só enquanto um boneco está fora do lugar (`windows 1` no primeiro `grab`, `windows 0` no último `finish`).
 - **Tela cheia:** só o sim/não do `SHQueryUserNotificationState` (estados 2 a 4), e só com o modo barra de tarefas ligado. Nunca qual app.
 - **`settings.json` de cada conta do usuário:**
   - O merge preserva hooks de terceiros e é idempotente.

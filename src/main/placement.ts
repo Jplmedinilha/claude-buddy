@@ -29,8 +29,8 @@ const ON_TOP_MS = 500
  */
 export const FULLSCREEN_HIDE_MS = 1_500
 
-const toRect = (r: Electron.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height })
-const toBounds = (r: Rect): Electron.Rectangle => ({ x: r.x, y: r.y, width: r.w, height: r.h })
+export const toRect = (r: Electron.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height })
+export const toBounds = (r: Rect): Electron.Rectangle => ({ x: r.x, y: r.y, width: r.w, height: r.h })
 
 /** Posição salva do widget solto, presa dentro da área visível (o monitor pode ter sido desconectado). */
 export function normalBounds(s: Settings): Electron.Rectangle {

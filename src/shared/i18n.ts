@@ -247,8 +247,8 @@ const pt = {
   nap: 'Cochilar quando ficam parados',
   napHint: 'Na cadeira, depois de 10 min sem nada do Claude Code.',
   stretch: 'Alongar depois de 1 h de trabalho',
-  poke: 'Reagir ao clique',
-  pokeHint: 'Só funciona com o click-through desligado.',
+  poke: 'Reagir ao clique e ao arremesso',
+  pokeHint: 'Clique ou jogue um boneco pela tela: ele volta sozinho. Precisa do click-through desligado.',
 
   // ---------- novidades ----------
   news: (v: string): string => `Novidades da ${v}`,
@@ -475,8 +475,8 @@ const en: Strings = {
   nap: 'Nap when idle',
   napHint: 'In the chair, after 10 min with nothing from Claude Code.',
   stretch: 'Stretch after 1 h of work',
-  poke: 'React to clicks',
-  pokeHint: 'Only works with click-through turned off.',
+  poke: 'React to clicks and throws',
+  pokeHint: 'Click a buddy or throw it across the screen: it walks back. Needs click-through off.',
 
   news: (v) => `What's new in ${v}`,
   allVersions: 'All versions',

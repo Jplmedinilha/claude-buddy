@@ -20,7 +20,7 @@ const COLORS = [
   '#CFEAF4', // i  gelo / espuma / lente
   '#C69361', // c  papelão
   '#9C6B3F', // C  papelão, sombra e fita
-  '#E0483E', // r  vermelho: LED da webcam (o mesmo da luz "no ar")
+  '#E0483E', // r  vermelho: LED da webcam (o mesmo da luz "no ar") e o rosto do boneco bravo
   '#E86A92', // p  rosa: chapéu de festa, coração, fogos
   '#9B6BD3' //  v  violeta: fogos
 ]
