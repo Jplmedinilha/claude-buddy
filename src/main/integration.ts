@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import hookSource from '../../hooks/buddy-hook.js?raw'
 import guardSource from '../../hooks/buddy-guard.js?raw'
 import {
@@ -19,7 +20,7 @@ import {
   upgradeHooks
 } from '../../scripts/hooks.mjs'
 import { sameDir, type Account } from '../shared/accounts'
-import type { GuardAccount, GuardKind } from '../shared/guard'
+import { GUARD_KINDS, readBlocks, type GuardAccount, type GuardBlocks, type GuardKind } from '../shared/guard'
 import type { Lang } from '../shared/i18n'
 
 type Result = { changed: boolean; backup: string | null }
@@ -164,6 +165,48 @@ export function writeGuardConfig(configFile: string, kinds: readonly GuardKind[]
   } catch (err) {
     console.warn('[filtro] falha ao gravar a configuração:', err)
   }
+}
+
+/**
+ * Os prompts barrados na última semana, do registro que o hook grava ao lado dele. Sem arquivo, nenhum. Linhas de mais de
+ * 30 dias são apagadas aqui (troca atômica), para o arquivo não crescer para sempre.
+ */
+export function readGuardBlocks(logFile: string, now = Date.now()): GuardBlocks {
+  let raw = ''
+  try {
+    raw = readFileSync(logFile, 'utf8')
+  } catch {
+    return { total: 0, kinds: {} }
+  }
+  const r = readBlocks(raw, now)
+  if (r.pruned) {
+    try {
+      writeFileSync(`${logFile}.tmp`, r.keep.map((l) => `${l}\n`).join(''))
+      renameRetrying(`${logFile}.tmp`, logFile)
+    } catch (err) {
+      console.warn('[filtro] falha ao limpar o registro de bloqueios:', err)
+    }
+  }
+  return r.week
+}
+
+type HookDetect = (text: string, kinds: readonly string[]) => string[]
+let hookDetect: HookDetect | null = null
+
+/**
+ * O "Testar um texto" da tela usa a detecção do próprio hook (a mesma cópia que vai para as contas), para a tela nunca
+ * dizer uma coisa e o hook fazer outra. O hook roda num contexto isolado, sem `fs`, rede nem `process` de verdade: só as
+ * funções puras são usadas, e o `main()` dele não roda (`require.main` não é o módulo).
+ */
+export function detectWithHook(text: string): GuardKind[] {
+  if (!hookDetect) {
+    const mod: { exports: { detect?: HookDetect } } = { exports: {} }
+    runInNewContext(guardSource, { module: mod, exports: mod.exports, require: () => ({}), process: { env: {} }, __dirname: '' })
+    if (typeof mod.exports.detect !== 'function') throw new Error('o filtro não exporta detect')
+    hookDetect = mod.exports.detect
+  }
+  const found = hookDetect(text, [...GUARD_KINDS])
+  return GUARD_KINDS.filter((k) => found.includes(k))
 }
 
 /** O hook roda com o `node` do PATH (o mesmo que o Claude Code enxerga). */

@@ -8,7 +8,10 @@ import type { Account } from '../shared/accounts'
 import { DEFAULT_GUARD, GUARD_KINDS } from '../shared/guard'
 import {
   commandDir,
+  detectWithHook,
+  guardByAccount,
   guardState,
+  readGuardBlocks,
   installEverywhere,
   installGuardEverywhere,
   installIntegration,
@@ -257,6 +260,28 @@ describe('filtro de dados pessoais nas contas', { timeout: 30_000 }, () => {
     expect(r.failed.map((f) => f.label)).toEqual(['.claude'])
     expect(guardState(list)).toBe('some')
     expect(isGuardInstalled(join(list[1].dir, 'settings.json'), list[1].dir)).toBe(true)
+    expect(guardByAccount(list).map((a) => [a.label, a.installed])).toEqual([
+      ['.claude', false],
+      ['.claude-my', true]
+    ])
+  })
+
+  it('"Testar um texto" usa a detecção do próprio hook, com todos os tipos', () => {
+    expect(detectWithHook('ana@empresa.com e (11) 98765-4321')).toEqual(['email', 'phone'])
+    expect(detectWithHook('4111 1111 1111 1111')).toEqual(['card'])
+    expect(detectWithHook('rode os testes')).toEqual([])
+  })
+
+  it('lê o contador de bloqueios e apaga o que passou de 30 dias', () => {
+    const { config } = accounts()
+    const log = join(dirname(config), 'buddy-guard-log.jsonl')
+    expect(readGuardBlocks(log)).toEqual({ total: 0, kinds: {} })
+    const now = 200 * 86_400_000
+    const recent = JSON.stringify({ at: now - 1000, kinds: ['cpf'] })
+    mkdirSync(dirname(log), { recursive: true })
+    writeFileSync(log, `${recent}\n${JSON.stringify({ at: now - 40 * 86_400_000, kinds: ['card'] })}\n`)
+    expect(readGuardBlocks(log, now)).toEqual({ total: 1, kinds: { cpf: 1 } })
+    expect(readFileSync(log, 'utf8')).toBe(`${recent}\n`)
   })
 
   it('grava a configuração que o hook lê (tipos e idioma)', () => {

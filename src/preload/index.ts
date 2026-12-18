@@ -30,7 +30,8 @@ const api: BuddyApi = {
   settingsReady: () => ipcRenderer.send('buddy:settings-ready'),
   set: (change) => ipcRenderer.send('buddy:set', change),
   settingsAction: (action) => ipcRenderer.send('buddy:settings-action', action),
-  checkUpdates: () => ipcRenderer.invoke('buddy:check-updates')
+  checkUpdates: () => ipcRenderer.invoke('buddy:check-updates'),
+  guardTest: (text) => ipcRenderer.invoke('buddy:guard-test', text)
 }
 
 contextBridge.exposeInMainWorld('buddy', api)

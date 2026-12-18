@@ -15,6 +15,8 @@ export const hookFile = (): string => join(app.getPath('userData'), 'buddy-hook.
 /** Cópia do filtro de dados pessoais, e ao lado dela o que ele procura (`buddy-guard.json`, lido a cada prompt). */
 export const guardFile = (): string => join(app.getPath('userData'), 'buddy-guard.js')
 export const guardConfigFile = (): string => join(app.getPath('userData'), 'buddy-guard.json')
+/** O registro que o filtro grava ao lado dele, a cada prompt barrado (`LOG_NAME` no hook). */
+export const guardLogFile = (): string => join(app.getPath('userData'), 'buddy-guard-log.jsonl')
 
 /** Na versão portátil o exe roda de uma pasta temporária: o Windows precisa abrir o exe original. */
 export const loginItem = (): { path?: string } =>

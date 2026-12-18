@@ -3,6 +3,7 @@
 // CPF, cartão, e-mail e telefone (os tipos ligados em `buddy-guard.json`, ao lado deste arquivo). Sem nada, sai com 0
 // sem escrever nada. Achou: escreve no stderr o tipo do dado (nunca o valor), avisa o widget para o boneco reagir e sai
 // com 2, e o Claude Code descarta o prompt. Na dúvida (entrada estranha, erro), bloqueia: o usuário vê o motivo.
+// Cada bloqueio vira uma linha em `buddy-guard-log.jsonl` (a hora e os tipos, nunca o texto) para o contador da tela.
 // Tudo acontece aqui, sem rede: funciona com o widget fechado, e o texto do prompt não vai a nenhum outro processo.
 'use strict'
 
@@ -135,6 +136,20 @@ function readConfig(file) {
   }
 }
 
+// ---------- registro ----------
+
+/** Ao lado do hook: uma linha por prompt barrado, com a hora e os tipos. Nunca o texto nem o valor. */
+const LOG_NAME = 'buddy-guard-log.jsonl'
+
+/** Anota um bloqueio para o contador da tela. Falhar aqui não muda nada: o prompt já está barrado. */
+function recordBlock(file, found, at = Date.now()) {
+  try {
+    fs.appendFileSync(file, `${JSON.stringify({ at, kinds: found })}\n`)
+  } catch {
+    // pasta sem escrita: o contador só deixa de contar este
+  }
+}
+
 // ---------- hook ----------
 
 /** Avisa o widget para o boneco reagir. Só o evento, a sessão e a conta: nada do prompt. Widget fechado: nada acontece. */
@@ -201,6 +216,7 @@ function main() {
       return
     }
     block(blockMessage(found, config.lang))
+    recordBlock(path.join(__dirname, LOG_NAME), found)
     // Sem `process.exit`: o processo termina sozinho depois do aviso, com o stderr já escrito.
     notify(event.session_id, configDir, () => {})
   })
@@ -208,4 +224,4 @@ function main() {
 
 if (require.main === module) main()
 
-module.exports = { KINDS, DEFAULT_KINDS, detect, blockMessage, failMessage, readConfig }
+module.exports = { KINDS, DEFAULT_KINDS, LOG_NAME, detect, blockMessage, failMessage, readConfig, recordBlock }

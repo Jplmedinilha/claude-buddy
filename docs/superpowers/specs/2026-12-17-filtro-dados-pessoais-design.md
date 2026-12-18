@@ -125,3 +125,14 @@ O bonequinho da sessão reage: põe uma folha numa fragmentadora de papel, as ti
 - **Nenhum tipo marcado:** aviso em destaque. O filtro continua "ligado" (a escolha dos tipos fica guardada).
 - **Textos:** a explicação do filtro ficou em duas frases; cada tipo tem a sua (`guardKindHints`), o que também ajuda a
   busca da tela.
+
+### 0.6.5: testar, contas e contador
+- **Testar um texto:** uma caixa na seção Segurança. A cada pausa na digitação (250 ms), a tela pede ao main
+  (`buddy:guard-test`, até 100 mil caracteres) os tipos que o hook acharia. O main roda o `detect` do próprio hook
+  (`detectWithHook`, o `?raw` num contexto `vm` com `require` falso), então a tela e o hook nunca divergem. A resposta diz
+  se seria barrado, o que achou mas está desmarcado e se o filtro está desligado. O texto fica só no componente.
+- **Situação por conta:** com mais de uma conta e o filtro ligado, uma linha por conta ("Protegida" ou "Sem o filtro").
+  O aviso de conta sem filtro ganhou o botão **Tentar de novo** (`retryGuard`).
+- **Contador:** "Prompts barrados nos últimos 7 dias", com o detalhe por tipo. O hook anota `{ at, kinds }` em
+  `buddy-guard-log.jsonl` ao lado dele, só quando barra por dado achado (a falha de conferência não conta). O main lê
+  ao montar a tela e regrava sem as linhas de mais de 30 dias. Funciona com o widget fechado: quem anota é o hook.

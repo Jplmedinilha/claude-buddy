@@ -1,14 +1,14 @@
 import { spawn } from 'node:child_process'
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const { KINDS, DEFAULT_KINDS, detect, blockMessage, failMessage, readConfig } = require('./buddy-guard.js')
+const { KINDS, DEFAULT_KINDS, LOG_NAME, detect, blockMessage, failMessage, readConfig } = require('./buddy-guard.js')
 const HOOK = fileURLToPath(new URL('./buddy-guard.js', import.meta.url))
 
 /** Completa 9 dígitos com os dois verificadores do CPF. */
@@ -212,11 +212,27 @@ describe('buddy-guard.js como hook', { timeout: 30_000 }, () => {
     expect(received).toEqual([{ hook_event_name: 'PromptBlocked', session_id: 's1', config_dir: 'C:/Users/ana/.claude' }])
   })
 
-  it('deixa passar o prompt limpo: código 0, sem escrever nada e sem avisar o widget', async () => {
+  it('anota o bloqueio ao lado do hook: a hora e os tipos, nunca o texto', async () => {
+    const { port } = await listen()
+    const file = install({ kinds: ['cpf', 'email'], lang: 'pt' })
+    const before = Date.now()
+    await run(file, event(`cadastre ${formatCpf(VALID_CPF)} ana@empresa.com`), port)
+    const log = readFileSync(join(dirname(file), LOG_NAME), 'utf8')
+    const lines = log.trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines).toHaveLength(1)
+    expect(lines[0].kinds).toEqual(['cpf', 'email'])
+    expect(lines[0].at).toBeGreaterThanOrEqual(before)
+    expect(log).not.toContain(VALID_CPF.slice(3, 9))
+    expect(log).not.toContain('empresa')
+  })
+
+  it('deixa passar o prompt limpo: código 0, sem escrever nada, sem anotar e sem avisar o widget', async () => {
     const { port, received } = await listen()
-    const r = await run(install(), event('rode os testes'), port)
+    const file = install()
+    const r = await run(file, event('rode os testes'), port)
     expect(r).toEqual({ code: 0, out: '', err: '' })
     expect(received).toEqual([])
+    expect(existsSync(join(dirname(file), LOG_NAME))).toBe(false)
   })
 
   it('respeita os tipos da configuração', async () => {

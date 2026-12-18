@@ -129,6 +129,13 @@ PowerShell (mídia, registro, tela cheia) ─stdout─▶ main (media.ts)     �
 - **Padrão:** ligado, com todos os tipos (`DEFAULT_GUARD`, `DEFAULT_KINDS` no hook). Na abertura, `ensureGuardIn` só
   instala se o `node` estiver no PATH. A tela recebe a situação conta por conta (`guardAccounts`) e avisa em destaque a
   conta sem o filtro e o filtro sem tipo nenhum.
+- **Testar um texto:** `buddy:guard-test` (`invoke`, até `GUARD_TEST_MAX`) roda o `detect` do próprio hook no main
+  (`detectWithHook`: o `?raw` num contexto `vm` isolado, com `require` falso; o `main()` do hook não roda). Assim a tela
+  nunca diverge do hook. O texto não é guardado nem logado.
+- **Contador:** a cada bloqueio, o hook anota `{ at, kinds }` em `buddy-guard-log.jsonl`, ao lado dele (nunca o texto).
+  O main lê com `readGuardBlocks` (`readBlocks` em `shared/guard.ts`): conta os últimos 7 dias e apaga o que passou de 30.
+  `PromptBlocked` da conta ativa faz o main mandar a tela de novo (`pushSettings`).
+- **Tentar de novo:** a ação `retryGuard` instala de novo nas contas que faltam, com a mesma caixa de erro de ligar.
 - **Os tipos ligados e o idioma** ficam em `%APPDATA%\claude-buddy\buddy-guard.json` (`writeGuardConfig`), lido a cada
   prompt. Mudar um tipo não regrava o `settings.json` das contas.
 - **Registro à parte da integração:** `mergeGuard`/`removeGuard`/`guardCommands` em `scripts/hooks.mjs` reconhecem

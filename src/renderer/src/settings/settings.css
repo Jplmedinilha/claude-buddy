@@ -94,6 +94,8 @@
 .srow__label { font-weight: 500; }
 .srow__hint { font-size: 12px; color: var(--muted); }
 .srow__control { flex-shrink: 0; }
+.srow--stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.srow--stack .srow__control { display: flex; flex-direction: column; gap: 6px; }
 
 /* ---------- controles ---------- */
 
@@ -181,6 +183,27 @@ button, select, input { font: inherit; color: inherit; }
 }
 
 .inline { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- segurança ---------- */
+
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  font: inherit;
+  color: inherit;
+  resize: vertical;
+}
+
+.test-result { font-size: 12px; color: var(--muted); }
+.test-result--blocked { color: var(--warn); font-weight: 500; }
+.status { font-size: 12px; color: var(--muted); }
+.status--warn { color: var(--warn); font-weight: 500; }
+.count { min-width: 1.2em; font-weight: 600; text-align: right; }
 
 .range { display: flex; align-items: center; gap: 10px; }
 .range input { width: 160px; accent-color: var(--accent); }

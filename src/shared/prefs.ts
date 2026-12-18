@@ -5,7 +5,7 @@ import type { UpdateState } from './update'
 import { parseLife, type BuddyLife } from './life'
 import { parseWorkday, type Workday } from './workday'
 import type { DisplayChoice } from './taskbar'
-import { parseGuard, type GuardAccount, type GuardPrefs } from './guard'
+import { parseGuard, type GuardAccount, type GuardBlocks, type GuardPrefs } from './guard'
 
 export const THEMES = ['system', 'dark', 'light'] as const
 /** `system` segue o tema do Windows. */
@@ -145,6 +145,8 @@ export interface SettingsView {
   guard: GuardPrefs
   /** Cada conta e se o filtro está nela de fato (uma conta com o `settings.json` inválido fica de fora). */
   guardAccounts: GuardAccount[]
+  /** Os prompts barrados na última semana (do registro do hook: só a hora e os tipos). */
+  guardBlocks: GuardBlocks
   workday: Workday
   life: BuddyLife
   /** O widget está na faixa da barra de tarefas: lá não há fogos ("Ver o show" mostra só a comemoração). */
@@ -167,6 +169,7 @@ export interface SettingsView {
 }
 
 /** Ações da tela de configurações que não são uma preferência. */
-export const SETTINGS_ACTIONS = ['addAccount', 'installUpdate', 'openRelease', 'openReleases', 'previewShow'] as const
+/** `retryGuard`: instala de novo o filtro nas contas em que ele falta. */
+export const SETTINGS_ACTIONS = ['addAccount', 'installUpdate', 'openRelease', 'openReleases', 'previewShow', 'retryGuard'] as const
 export type SettingsAction = (typeof SETTINGS_ACTIONS)[number]
 export const isSettingsAction = (v: unknown): v is SettingsAction => oneOf(SETTINGS_ACTIONS, v)

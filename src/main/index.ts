@@ -24,6 +24,7 @@ import {
   createTray,
   guardConfigFile,
   guardFile,
+  guardLogFile,
   hookFile,
   loginItem,
   offerIntegration,
@@ -35,8 +36,10 @@ import { createSettingsWindow, settingsBackground } from './settingsWindow'
 import {
   guardByAccount,
   guardState,
+  detectWithHook,
   hasNode,
   installEverywhere,
+  readGuardBlocks,
   installGuardEverywhere,
   integrationState,
   refreshHookCopy,
@@ -65,6 +68,7 @@ import { findAccounts } from './accounts'
 import { chooseAccount, isFromAccount, normalizeDir, sameDir, type Account } from '../shared/accounts'
 import { sameCrew, SessionTracker, SHRED_MS } from '../shared/sessions'
 import { GUARD_EVENT } from '../shared/types'
+import { parseGuardTest } from '../shared/guard'
 import { HEADPHONES_GRACE_MS, MusicTracker } from '../shared/music'
 import { MEETING_GRACE_MS, MeetingTracker } from '../shared/meeting'
 import { startMediaWatcher, type WatchFlags } from './media'
@@ -548,6 +552,7 @@ if (!app.requestSingleInstanceLock()) {
         integration: accounts.length > 0 ? integrationState(accounts) : 'none',
         guard: settings.guard,
         guardAccounts: guardByAccount(accounts),
+        guardBlocks: readGuardBlocks(guardLogFile()),
         workday: settings.workday,
         life: settings.life,
         taskbar: settings.taskbar,
@@ -652,7 +657,24 @@ if (!app.requestSingleInstanceLock()) {
       // O show segue as preferências como um marco de verdade (fogos e comemoração); quem decide é o widget.
       else if (action === 'previewShow') send('buddy:show', 'finale')
       else if (action === 'openReleases') void shell.openExternal(releasesUrl())
+      else if (action === 'retryGuard') {
+        // Conta que falhou (settings.json inválido) e foi corrigida: instala de novo, com a mesma caixa de erro de ligar.
+        syncAccounts()
+        if (settings.guard.enabled) toggleGuard(true, accounts, strings(lang()))
+        pushSettings()
+      }
       else void openRelease(parent)
+    })
+    // O texto do teste fica só na memória deste pedido: não é guardado nem logado.
+    ipcMain.handle('buddy:guard-test', (e, raw: unknown) => {
+      const text = parseGuardTest(raw)
+      if (!fromSettings(e) || text === null) return null
+      try {
+        return detectWithHook(text)
+      } catch (err) {
+        console.warn('[filtro] falha ao testar o texto:', err instanceof Error ? err.message : String(err))
+        return null
+      }
     })
     ipcMain.handle('buddy:check-updates', async (e) => {
       if (!fromSettings(e)) return null
@@ -705,7 +727,11 @@ if (!app.requestSingleInstanceLock()) {
       setCrew(sessions.crew(Date.now()))
       // A fragmentadora acaba sozinha (o Claude Code não manda nada depois de um prompt barrado): sem esperar a conferida
       // de 15 s.
-      if (e.hook_event_name === GUARD_EVENT) setTimeout(() => setCrew(sessions.crew(Date.now())), SHRED_MS + 50)
+      if (e.hook_event_name === GUARD_EVENT) {
+        setTimeout(() => setCrew(sessions.crew(Date.now())), SHRED_MS + 50)
+        // O contador da tela de configurações sobe na hora (o hook já anotou o bloqueio antes de avisar).
+        pushSettings()
+      }
     })
     setInterval(() => setCrew(sessions.crew(Date.now())), STALE_CHECK_MS).unref()
     app.on('before-quit', () => events.close())

@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { matchesSearch } from '../../../shared/search'
 import type { BuddyLife } from '../../../shared/life'
-import { GUARD_KINDS, guardMissing, type GuardKind } from '../../../shared/guard'
+import { GUARD_KINDS, GUARD_TEST_MAX, guardMissing, type GuardKind } from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
+import { blocksHint, guardTestResult, wouldBlock } from './guardText'
 import {
   formatMinute,
   milestones,
@@ -82,13 +83,15 @@ function Row({
   label,
   hint,
   htmlFor,
+  stack,
   children
-}: Readonly<{ label: string; hint?: string; htmlFor?: string; children: ReactNode }>) {
+}: Readonly<{ label: string; hint?: string; htmlFor?: string; stack?: boolean; children: ReactNode }>) {
   const query = useContext(SearchQuery)
   const sectionMatched = useContext(SectionMatched)
   if (query && !sectionMatched && !matchesSearch(query, label, hint)) return null
   return (
-    <div className="srow">
+    // `stack`: o controle vai embaixo do texto, na largura toda (uma caixa de texto não cabe ao lado).
+    <div className={stack ? 'srow srow--stack' : 'srow'}>
       <div className="srow__text">
         {htmlFor ? (
           <label className="srow__label" htmlFor={htmlFor}>
@@ -335,10 +338,25 @@ function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
         onChange={(enabled) => set({ key: 'guard', value: { ...guard, enabled } })}
       />
       {missing.length > 0 ? (
-        <p className="note note--warn" role="alert">
-          ⚠ {t.guardMissing(missing.map((a) => a.label).join(', '))}
-        </p>
+        <div className="note note--warn" role="alert">
+          <span>⚠ {t.guardMissing(missing.map((a) => a.label).join(', '))}</span>
+          <div>
+            <button type="button" className="btn" onClick={() => window.buddy.settingsAction('retryGuard')}>
+              {t.guardRetry}
+            </button>
+          </div>
+        </div>
       ) : null}
+      {/* Com uma conta só, o aviso acima já diz tudo. */}
+      {guard.enabled && view.guardAccounts.length > 1
+        ? view.guardAccounts.map((a) => (
+            <Row key={a.dir} label={a.label} hint={a.dir}>
+              <span className={a.installed ? 'status status--ok' : 'status status--warn'}>
+                {a.installed ? t.guardAccountOk : t.guardAccountMissing}
+              </span>
+            </Row>
+          ))
+        : null}
       {guard.enabled
         ? GUARD_KINDS.map((k) => (
             <Toggle
@@ -355,7 +373,59 @@ function GuardRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
           ⚠ {t.guardNoKinds}
         </p>
       ) : null}
+      <GuardTest view={view} t={t} />
+      <Row label={t.guardBlocks} hint={blocksHint(view.guardBlocks, t)}>
+        <output className="count">{view.guardBlocks.total}</output>
+      </Row>
     </>
+  )
+}
+
+/**
+ * "Testar um texto": o main roda a detecção do próprio hook e devolve os tipos achados. O texto fica só neste
+ * componente (não vai para as preferências nem para log nenhum) e some ao fechar a tela.
+ */
+function GuardTest({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
+  const id = useId()
+  const [text, setText] = useState('')
+  const [found, setFound] = useState<GuardKind[] | null | 'error'>(null)
+  useEffect(() => {
+    if (text.trim() === '') {
+      setFound(null)
+      return
+    }
+    let current = true
+    // Espera a pessoa parar de digitar: um pedido por pausa, não por tecla.
+    const timer = setTimeout(() => {
+      void window.buddy.guardTest(text).then(
+        (r) => current && setFound(r ?? 'error'),
+        () => current && setFound('error')
+      )
+    }, 250)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [text])
+  const blocked = Array.isArray(found) && wouldBlock(found, view.guard)
+  return (
+    <Row label={t.guardTest} hint={t.guardTestHint} htmlFor={id} stack>
+      <textarea
+        id={id}
+        className="textarea"
+        rows={3}
+        maxLength={GUARD_TEST_MAX}
+        spellCheck={false}
+        placeholder={t.guardTestPlaceholder}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {found === null ? null : (
+        <span className={blocked ? 'test-result test-result--blocked' : 'test-result'} role="status">
+          {found === 'error' ? t.guardTestError : guardTestResult(found, view.guard, t)}
+        </span>
+      )}
+    </Row>
   )
 }
 
