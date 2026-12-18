@@ -13,6 +13,7 @@ import {
 } from '../../../shared/guard'
 import { notesFor, spansOf, type NoteBlock } from '../../../shared/releaseNotes'
 import { blocksHint, guardTestResult, wouldBlock } from './guardText'
+import { PAGES, navMarks, type PageId } from './pages'
 import {
   formatMinute,
   milestones,
@@ -138,6 +139,23 @@ function Toggle({
   )
 }
 
+/**
+ * A página aberta é visível. O provador da Task 5 lê isto para parar de animar enquanto está escondido: as páginas
+ * continuam montadas (o que foi digitado e o resultado do "Procurar agora" ficam), só com `hidden`.
+ */
+export const PageVisible = createContext(true)
+
+/** Uma página das configurações. Sem busca só a atual aparece; com busca aparecem todas, e as linhas se filtram sozinhas. */
+export function Page({ id, current, children }: Readonly<{ id: PageId; current: PageId; children: ReactNode }>) {
+  const searching = useContext(SearchQuery) !== ''
+  const visible = searching || id === current
+  return (
+    <div className="page" hidden={!visible}>
+      <PageVisible.Provider value={visible}>{children}</PageVisible.Provider>
+    </div>
+  )
+}
+
 /** Um grupo de linhas. Sem nenhuma linha que bata com a busca, o CSS o esconde (`settings--searching`). */
 function Section({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
   const query = useContext(SearchQuery)
@@ -186,6 +204,48 @@ function SearchBox({ value, onChange, t }: Readonly<{ value: string; onChange: (
         }}
       />
     </div>
+  )
+}
+
+/** O menu das páginas, à esquerda. Durante a busca nenhuma está aberta (`current` vira `null`). */
+function Nav({
+  current,
+  marks,
+  titles,
+  onPick,
+  t
+}: Readonly<{
+  current: PageId | null
+  marks: ReturnType<typeof navMarks>
+  titles: Record<PageId, string>
+  onPick: (id: PageId) => void
+  t: Strings
+}>) {
+  return (
+    <nav className="nav" aria-label={t.settingsNav}>
+      {PAGES.map((id) => {
+        const mark = marks[id]
+        return (
+          <button
+            key={id}
+            type="button"
+            className="nav__item"
+            aria-current={id === current ? 'page' : undefined}
+            onClick={() => onPick(id)}
+          >
+            <span className="nav__label">{titles[id]}</span>
+            {mark ? (
+              <>
+                <span className={`nav__mark nav__mark--${mark}`} aria-hidden="true">
+                  {mark === 'warn' ? '⚠' : '●'}
+                </span>
+                <span className="sr-only">{mark === 'warn' ? t.navWarn : t.navNew}</span>
+              </>
+            ) : null}
+          </button>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -491,7 +551,7 @@ function GuardTest({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
   )
 }
 
-/** Os itens novos do grupo "Bonecos": videogame e cerveja, chapéu, suor, festa, cochilo, alongamento e clique. */
+/** A rotina dos bonecos: videogame e cerveja, chapéu, suor, festa, cochilo, alongamento e clique. */
 function LifeRows({ view, t }: Readonly<{ view: SettingsView; t: Strings }>) {
   const { life } = view
   const put = (patch: Partial<BuddyLife>): void => set({ key: 'life', value: { ...life, ...patch } })
@@ -657,6 +717,9 @@ export function SettingsApp() {
   /** Abriu depois de atualizar: as novidades ficam destacadas enquanto esta janela estiver aberta. */
   const [highlight, setHighlight] = useState(false)
   const [search, setSearch] = useState('')
+  /** Começa em "Geral", ou em "Versões" se a primeira vista traz novidades para mostrar. */
+  const [openPage, setOpenPage] = useState<PageId | null>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const accountId = useId()
   const maxId = useId()
   const displayId = useId()
@@ -664,6 +727,7 @@ export function SettingsApp() {
   useEffect(() => {
     const off = window.buddy.onSettings((v) => {
       setView(v)
+      setOpenPage((p) => p ?? (v.newsHighlight ? 'updates' : 'general'))
       if (v.newsHighlight) setHighlight(true)
     })
     window.buddy.settingsReady()
@@ -681,152 +745,191 @@ export function SettingsApp() {
   if (!view) return null
   const t = strings(view.lang)
   const query = search.trim()
+  const current: PageId = openPage ?? 'general'
+  const titles: Record<PageId, string> = {
+    general: t.secGeneral,
+    widget: t.secWidget,
+    buddies: t.secBuddies,
+    workday: t.secWorkday,
+    account: t.secAccount,
+    security: t.secSecurity,
+    updates: t.secUpdates
+  }
+  const pick = (id: PageId): void => {
+    setSearch('')
+    setOpenPage(id)
+    contentRef.current?.scrollTo(0, 0)
+  }
 
-  const page = (
+  const screen = (
     <main className={query ? 'settings settings--searching' : 'settings'}>
-      <h1 className="settings__title">{t.settingsTitle}</h1>
-      <SearchBox value={search} onChange={setSearch} t={t} />
-      <p className="search-empty" role="status">
-        {t.searchEmpty(query)}
-      </p>
+      <Nav current={query ? null : current} marks={navMarks(view)} titles={titles} onPick={pick} t={t} />
+      <div className="settings__content" ref={contentRef}>
+        <h1 className="settings__title">{t.settingsTitle}</h1>
+        <SearchBox value={search} onChange={setSearch} t={t} />
+        <p className="search-empty" role="status">
+          {t.searchEmpty(query)}
+        </p>
 
-      <Section title={t.secGeneral}>
-        <Row label={t.language}>
-          <Segmented
-            label={t.language}
-            value={view.lang}
-            options={LANGS.map((l) => ({ value: l, label: LANG_NAMES[l], icon: <Flag lang={l} /> }))}
-            onChange={(value) => set({ key: 'lang', value })}
-          />
-        </Row>
-        <Row label={t.theme}>
-          <Segmented
-            label={t.theme}
-            value={view.theme}
-            options={THEMES.map((value) => ({ value, label: THEME_LABEL(t)[value] }))}
-            onChange={(value) => set({ key: 'theme', value })}
-          />
-        </Row>
-        <Toggle label={t.startWithWindows} checked={view.startWithWindows} onChange={setBool('startWithWindows')} />
-      </Section>
+        <Page id="general" current={current}>
+          <Section title={t.secGeneral}>
+            <Row label={t.language}>
+              <Segmented
+                label={t.language}
+                value={view.lang}
+                options={LANGS.map((l) => ({ value: l, label: LANG_NAMES[l], icon: <Flag lang={l} /> }))}
+                onChange={(value) => set({ key: 'lang', value })}
+              />
+            </Row>
+            <Row label={t.theme}>
+              <Segmented
+                label={t.theme}
+                value={view.theme}
+                options={THEMES.map((value) => ({ value, label: THEME_LABEL(t)[value] }))}
+                onChange={(value) => set({ key: 'theme', value })}
+              />
+            </Row>
+            <Toggle label={t.startWithWindows} checked={view.startWithWindows} onChange={setBool('startWithWindows')} />
+          </Section>
+        </Page>
 
-      <Section title={t.secWidget}>
-        <Row label={t.mode}>
-          <Segmented
-            label={t.mode}
-            value={view.mode}
-            options={(['normal', 'compact', 'taskbar'] as const).map((value) => ({ value, label: MODE_LABEL(t)[value] }))}
-            onChange={(value) => set({ key: 'mode', value })}
-          />
-        </Row>
-        {view.mode === 'taskbar' && view.displays.length > 1 ? (
-          <Row label={t.taskbarDisplay} hint={t.taskbarDisplayHint} htmlFor={displayId}>
-            <select
-              id={displayId}
-              className="select"
-              value={view.taskbarDisplay}
-              onChange={(e) => set({ key: 'taskbarDisplay', value: Number(e.target.value) })}
-            >
-              {view.displays.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {t.displayName(d.n, d.label, d.width, d.height, d.primary)}
-                </option>
-              ))}
-            </select>
-          </Row>
-        ) : null}
-        <Toggle label={t.clickThrough} hint={t.clickThroughHint} checked={view.clickThrough} onChange={setBool('clickThrough')} />
-        <Toggle label={t.lock} checked={view.locked} onChange={setBool('locked')} />
-        <Row label={t.opacity}>
-          <Segmented
-            label={t.opacity}
-            value={view.opacity}
-            options={OPACITIES.map((value) => ({ value, label: `${value * 100}%` }))}
-            onChange={(value) => set({ key: 'opacity', value })}
-          />
-        </Row>
-        <Row label={t.alertAt} hint={t.alertHint}>
-          <Segmented
-            label={t.alertAt}
-            value={view.alertAt}
-            options={ALERT_LEVELS.map((value) => ({ value, label: `${value}%` }))}
-            onChange={(value) => set({ key: 'alertAt', value })}
-          />
-        </Row>
-        <Toggle label={t.notify} hint={t.notifyHint} checked={view.notify} onChange={setBool('notify')} />
-      </Section>
-
-      <Section title={t.secBuddies}>
-        <Toggle label={t.showBuddies} checked={!view.hideBuddy} onChange={(on) => set({ key: 'hideBuddy', value: !on })} />
-        <Row label={t.maxBuddies} hint={t.maxBuddiesHint} htmlFor={maxId}>
-          <div className="range">
-            <input
-              id={maxId}
-              type="range"
-              min={1}
-              max={BUDDY_LIMIT}
-              step={1}
-              value={view.maxBuddies}
-              disabled={view.hideBuddy}
-              onChange={(e) => set({ key: 'maxBuddies', value: Number(e.target.value) })}
+        <Page id="widget" current={current}>
+          <Section title={t.secWidget}>
+            <Row label={t.mode}>
+              <Segmented
+                label={t.mode}
+                value={view.mode}
+                options={(['normal', 'compact', 'taskbar'] as const).map((value) => ({ value, label: MODE_LABEL(t)[value] }))}
+                onChange={(value) => set({ key: 'mode', value })}
+              />
+            </Row>
+            {view.mode === 'taskbar' && view.displays.length > 1 ? (
+              <Row label={t.taskbarDisplay} hint={t.taskbarDisplayHint} htmlFor={displayId}>
+                <select
+                  id={displayId}
+                  className="select"
+                  value={view.taskbarDisplay}
+                  onChange={(e) => set({ key: 'taskbarDisplay', value: Number(e.target.value) })}
+                >
+                  {view.displays.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {t.displayName(d.n, d.label, d.width, d.height, d.primary)}
+                    </option>
+                  ))}
+                </select>
+              </Row>
+            ) : null}
+            <Toggle
+              label={t.clickThrough}
+              hint={t.clickThroughHint}
+              checked={view.clickThrough}
+              onChange={setBool('clickThrough')}
             />
-            <output htmlFor={maxId} className="range__value">
-              {view.maxBuddies}
-            </output>
-          </div>
-        </Row>
-        {view.maxBuddies > LIGHT_BUDDIES && !view.hideBuddy ? (
-          <p className="note note--warn" role="status">
-            ⚠ {t.maxBuddiesWarning}
-          </p>
-        ) : null}
-        <Toggle label={t.forceMotion} hint={t.forceMotionHint} checked={view.forceMotion} onChange={setBool('forceMotion')} />
-        <Toggle label={t.music} hint={t.musicHint} checked={view.music} onChange={setBool('music')} />
-        <Toggle label={t.meeting} hint={t.meetingHint} checked={view.meeting} onChange={setBool('meeting')} />
-        <LifeRows view={view} t={t} />
-      </Section>
+            <Toggle label={t.lock} checked={view.locked} onChange={setBool('locked')} />
+            <Row label={t.opacity}>
+              <Segmented
+                label={t.opacity}
+                value={view.opacity}
+                options={OPACITIES.map((value) => ({ value, label: `${value * 100}%` }))}
+                onChange={(value) => set({ key: 'opacity', value })}
+              />
+            </Row>
+            <Row label={t.alertAt} hint={t.alertHint}>
+              <Segmented
+                label={t.alertAt}
+                value={view.alertAt}
+                options={ALERT_LEVELS.map((value) => ({ value, label: `${value}%` }))}
+                onChange={(value) => set({ key: 'alertAt', value })}
+              />
+            </Row>
+            <Toggle label={t.notify} hint={t.notifyHint} checked={view.notify} onChange={setBool('notify')} />
+          </Section>
+        </Page>
 
-      <WorkdaySection view={view} t={t} />
+        <Page id="buddies" current={current}>
+          <Section title={t.secBuddies}>
+            <Toggle label={t.showBuddies} checked={!view.hideBuddy} onChange={(on) => set({ key: 'hideBuddy', value: !on })} />
+            <Row label={t.maxBuddies} hint={t.maxBuddiesHint} htmlFor={maxId}>
+              <div className="range">
+                <input
+                  id={maxId}
+                  type="range"
+                  min={1}
+                  max={BUDDY_LIMIT}
+                  step={1}
+                  value={view.maxBuddies}
+                  disabled={view.hideBuddy}
+                  onChange={(e) => set({ key: 'maxBuddies', value: Number(e.target.value) })}
+                />
+                <output htmlFor={maxId} className="range__value">
+                  {view.maxBuddies}
+                </output>
+              </div>
+            </Row>
+            {view.maxBuddies > LIGHT_BUDDIES && !view.hideBuddy ? (
+              <p className="note note--warn" role="status">
+                ⚠ {t.maxBuddiesWarning}
+              </p>
+            ) : null}
+            <Toggle label={t.forceMotion} hint={t.forceMotionHint} checked={view.forceMotion} onChange={setBool('forceMotion')} />
+            <Toggle label={t.music} hint={t.musicHint} checked={view.music} onChange={setBool('music')} />
+            <Toggle label={t.meeting} hint={t.meetingHint} checked={view.meeting} onChange={setBool('meeting')} />
+          </Section>
+          <Section title={t.secLife}>
+            <LifeRows view={view} t={t} />
+          </Section>
+        </Page>
 
-      <Section title={t.secAccount}>
-        <Row label={t.account} htmlFor={accountId}>
-          <div className="inline">
-            {view.accounts.length > 0 ? (
-              <select
-                id={accountId}
-                className="select"
-                value={view.account ?? ''}
-                onChange={(e) => set({ key: 'account', value: e.target.value })}
-              >
-                {view.accounts.map((a) => (
-                  <option key={a.dir} value={a.dir} title={a.dir}>
-                    {view.accounts.filter((b) => b.label === a.label).length > 1 ? `${a.label} (${a.dir})` : a.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="srow__hint">{t.noAccountFound}</span>
-            )}
-            <button type="button" className="btn" onClick={() => window.buddy.settingsAction('addAccount')}>
-              {t.addFolder}
-            </button>
-          </div>
-        </Row>
-        <Toggle
-          label={t.integration}
-          hint={`${INTEGRATION_LABEL(t)[view.integration]}. ${t.integrationHint}`}
-          checked={view.integration === 'all'}
-          onChange={setBool('integration')}
-        />
-      </Section>
+        <Page id="workday" current={current}>
+          <WorkdaySection view={view} t={t} />
+        </Page>
 
-      <Section title={t.secSecurity}>
-        <GuardRows view={view} t={t} />
-      </Section>
+        <Page id="account" current={current}>
+          <Section title={t.secAccount}>
+            <Row label={t.account} htmlFor={accountId}>
+              <div className="inline">
+                {view.accounts.length > 0 ? (
+                  <select
+                    id={accountId}
+                    className="select"
+                    value={view.account ?? ''}
+                    onChange={(e) => set({ key: 'account', value: e.target.value })}
+                  >
+                    {view.accounts.map((a) => (
+                      <option key={a.dir} value={a.dir} title={a.dir}>
+                        {view.accounts.filter((b) => b.label === a.label).length > 1 ? `${a.label} (${a.dir})` : a.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="srow__hint">{t.noAccountFound}</span>
+                )}
+                <button type="button" className="btn" onClick={() => window.buddy.settingsAction('addAccount')}>
+                  {t.addFolder}
+                </button>
+              </div>
+            </Row>
+            <Toggle
+              label={t.integration}
+              hint={`${INTEGRATION_LABEL(t)[view.integration]}. ${t.integrationHint}`}
+              checked={view.integration === 'all'}
+              onChange={setBool('integration')}
+            />
+          </Section>
+        </Page>
 
-      <Updates view={view} t={t} highlight={highlight} />
+        <Page id="security" current={current}>
+          <Section title={t.secSecurity}>
+            <GuardRows view={view} t={t} />
+          </Section>
+        </Page>
+
+        <Page id="updates" current={current}>
+          <Updates view={view} t={t} highlight={highlight} />
+        </Page>
+      </div>
     </main>
   )
   // As linhas e as seções leem a busca daqui (`Row`, `Section`).
-  return <SearchQuery.Provider value={query}>{page}</SearchQuery.Provider>
+  return <SearchQuery.Provider value={query}>{screen}</SearchQuery.Provider>
 }

@@ -11,9 +11,9 @@ const BACKGROUND: Record<ResolvedTheme, string> = { dark: '#1f1e1d', light: '#fa
  */
 export function createSettingsWindow(theme: ResolvedTheme): BrowserWindow {
   const win = new BrowserWindow({
-    width: 560,
+    width: 760,
     height: 720,
-    minWidth: 460,
+    minWidth: 640,
     minHeight: 420,
     title: 'Claude Buddy',
     backgroundColor: BACKGROUND[theme],
