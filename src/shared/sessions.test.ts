@@ -4,6 +4,7 @@ import {
   BLOCK_RACE_MS,
   GONE_AFTER_MS,
   IDLE_AFTER_MS,
+  LATE_EVENT_MS,
   parseHookEvent,
   sameCrew,
   SessionTracker,
@@ -347,11 +348,77 @@ describe('SessionTracker: pergunta esperando resposta', () => {
     expect(states(t, 60_000 + IDLE_AFTER_MS)).toEqual({ 0: 'idle' })
   })
 
-  it('idle_prompt com a pergunta aberta não tira a placa', () => {
+  it('idle_prompt baixa a placa que ficou de pé porque o evento da resposta se perdeu', () => {
     const t = new SessionTracker()
     t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 0)
-    t.apply(notify('idle_prompt'), 60_000)
-    expect(states(t, 60_000 + IDLE_AFTER_MS * 10)).toEqual({ 0: 'waving' })
+    // O PostToolUse e o Stop se perderam (hook encerrado no timeout); 60 s depois do fim, o idle_prompt.
+    t.apply(notify('idle_prompt'), 120_000)
+    expect(states(t, 120_000)).toEqual({ 0: 'waving' })
+    expect(states(t, 120_000 + IDLE_AFTER_MS)).toEqual({ 0: 'idle' })
+  })
+
+  describe('eventos fora de ordem (hooks em paralelo, node lento para abrir)', () => {
+    it('aviso de permissão chegando depois do PostToolUse e do Stop não levanta a placa', () => {
+      const t = new SessionTracker()
+      t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+      t.apply(ev('PostToolUse', 'a', 'Bash'), 7_000)
+      t.apply(ev('Stop'), 9_000)
+      t.apply(notify('permission_prompt'), 12_000)
+      expect(states(t, 12_000)).toEqual({ 0: 'idle' })
+    })
+
+    it('aviso de permissão chegando depois do PostToolUse, com o turno seguindo, também não', () => {
+      const t = new SessionTracker()
+      t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+      t.apply(ev('PostToolUse', 'a', 'Bash'), 7_000)
+      t.apply(notify('permission_prompt'), 8_000)
+      expect(states(t, 8_000)).toEqual({ 0: 'typing' })
+    })
+
+    it('ferramentas em paralelo: a que terminou não esconde o aviso da que espera permissão', () => {
+      const t = new SessionTracker()
+      t.apply(ev('PreToolUse', 'a', 'Read'), 0)
+      t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+      t.apply(ev('PostToolUse', 'a', 'Read'), 100)
+      t.apply(notify('permission_prompt'), 6_000)
+      expect(states(t, 6_000 + IDLE_AFTER_MS)).toEqual({ 0: 'waving' })
+    })
+
+    it('AskUserQuestion chegando depois do Stop não levanta a placa', () => {
+      const t = new SessionTracker()
+      t.apply(ev('UserPromptSubmit'), 0)
+      t.apply(ev('Stop'), 20_000)
+      t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 22_000)
+      expect(states(t, 22_000)).toEqual({ 0: 'idle' })
+    })
+
+    it('AskUserQuestion logo depois de outra ferramenta vale (o turno está aberto)', () => {
+      const t = new SessionTracker()
+      t.apply(ev('PreToolUse', 'a', 'Read'), 0)
+      t.apply(ev('PostToolUse', 'a', 'Read'), 100)
+      t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 2_000)
+      expect(states(t, 2_000 + IDLE_AFTER_MS)).toEqual({ 0: 'waving' })
+    })
+
+    it('depois da janela de atraso, a pergunta vale de novo (o evento que a abriria pode ter se perdido)', () => {
+      const t = new SessionTracker()
+      t.apply(ev('Stop'), 0)
+      t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), LATE_EVENT_MS)
+      expect(states(t, LATE_EVENT_MS)).toEqual({ 0: 'waving' })
+      const u = new SessionTracker()
+      u.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+      u.apply(ev('PostToolUse', 'a', 'Bash'), 1_000)
+      u.apply(notify('permission_prompt'), 1_000 + LATE_EVENT_MS)
+      expect(states(u, 1_000 + LATE_EVENT_MS)).toEqual({ 0: 'waving' })
+    })
+
+    it('um prompt novo depois do Stop abre o turno: a pergunta vale na hora', () => {
+      const t = new SessionTracker()
+      t.apply(ev('Stop'), 0)
+      t.apply(ev('UserPromptSubmit'), 1_000)
+      t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 2_000)
+      expect(states(t, 2_000)).toEqual({ 0: 'waving' })
+    })
   })
 
   it('Notification sem tipo (Claude Code antigo) acena e descansa depois de 3 min', () => {

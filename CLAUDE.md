@@ -87,8 +87,13 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
   `IDLE_AFTER_MS`, só sai com o próximo evento da sessão e vai embora só depois de `ASKING_GONE_AFTER_MS` (12 h). Também
   não cede o boneco a uma sessão nova.
 - O `PostToolUse` depois da resposta volta a `thinking`, e não à última animação (que seria a placa).
-- O `idle_prompt` (terminou, 60 s sem digitar) e o `Notification` sem tipo (Claude Code antigo) acenam e descansam como
-  qualquer estado. Os tipos informativos (`auth_success`, `agent_completed`…) não mexem no boneco.
+- **Eventos fora de ordem:** os hooks são `async` e o `node` leva até mais de 10 s para abrir com antivírus, então o
+  aviso de permissão pode chegar depois do `PostToolUse` e do `Stop`. Pergunta que chega até `LATE_EVENT_MS` (15 s)
+  depois de tudo resolvido é velha e é ignorada (`late`): o aviso de ferramenta, sem nenhuma aberta (`openTools`,
+  `settledAt`); o `AskUserQuestion`, depois do `Stop` (`stoppedAt`).
+- O `idle_prompt` (60 s depois de o Claude terminar, nunca com pergunta aberta) e o `Notification` sem tipo (Claude Code
+  antigo) acenam e descansam como qualquer estado, e baixam a placa que ficou de pé porque um evento se perdeu. Os tipos
+  informativos (`auth_success`, `agent_completed`…) não mexem no boneco.
 - O Claude Code não avisa quando o usuário cancela a pergunta com `Esc`: a placa fica até o próximo prompt.
 
 ### Vários bonecos
