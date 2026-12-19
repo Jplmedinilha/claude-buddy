@@ -15,6 +15,25 @@ export const SHRED_MS = 8_000
 export const BLOCK_RACE_MS = 3_000
 /** Sessão sem eventos por este tempo conta como fechada (terminal fechado sem `SessionEnd`): o boneco vai embora. */
 export const GONE_AFTER_MS = 30 * 60 * 1000
+/**
+ * Com uma pergunta esperando resposta, a placa fica de pé sem limite de 3 min: quem foi almoçar ainda vê o aviso na
+ * volta. O teto só existe para o terminal fechado sem `SessionEnd` não deixar um boneco acenando para sempre.
+ */
+export const ASKING_GONE_AFTER_MS = 12 * 60 * 60 * 1000
+
+/** Ferramentas que param o Claude Code esperando uma resposta do usuário. */
+const QUESTION_TOOLS: ReadonlySet<string> = new Set(['AskUserQuestion', 'ExitPlanMode'])
+/**
+ * `Notification` que espera o usuário decidir algo: permissão de ferramenta, formulário de um servidor MCP, um agente
+ * pedindo resposta. O `idle_prompt` (terminou, 60 s sem digitar) não é pergunta: acena um pouco e descansa, como antes.
+ * Os outros tipos (login feito, agente terminou…) não mexem no boneco.
+ */
+const ASKING_NOTIFICATIONS: ReadonlySet<string> = new Set([
+  'permission_prompt',
+  'elicitation_dialog',
+  'elicitation_url_dialog',
+  'agent_needs_input'
+])
 
 const MAX_ID = 200
 /** Caminhos do Windows passam fácil de 200 caracteres; o corpo inteiro continua limitado a 4 KB no servidor. */
@@ -45,19 +64,29 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 /** Valida o corpo recebido em `/event`. Devolve só os campos usados, ou `null` se não servir. */
 export function parseHookEvent(json: unknown): HookEvent | null {
   if (typeof json !== 'object' || json === null) return null
-  const { hook_event_name, session_id, tool_name, config_dir } = json as Record<string, unknown>
+  const { hook_event_name, session_id, tool_name, notification_type, config_dir } = json as Record<string, unknown>
   const known = HOOK_EVENTS.includes(hook_event_name as (typeof HOOK_EVENTS)[number]) || hook_event_name === GUARD_EVENT
   if (!known || !isId(session_id)) return null
   if (tool_name !== undefined && !isId(tool_name)) return null
   if (hook_event_name === 'PreToolUse' && tool_name === undefined) return null
+  if (notification_type !== undefined && !isId(notification_type)) return null
   const dirOk = typeof config_dir === 'string' && config_dir.length > 0 && config_dir.length <= MAX_DIR
   if (config_dir !== undefined && !dirOk) return null
-  return { hook_event_name: hook_event_name as HookEvent['hook_event_name'], session_id, tool_name, config_dir: config_dir as string | undefined }
+  const e: HookEvent = {
+    hook_event_name: hook_event_name as HookEvent['hook_event_name'],
+    session_id,
+    tool_name,
+    config_dir: config_dir as string | undefined
+  }
+  if (notification_type !== undefined) e.notification_type = notification_type
+  return e
 }
 
 interface Session {
   state: BuddyState
   at: number
+  /** Esperando o usuário responder: a placa não sai com o tempo, só com o próximo evento da sessão. */
+  asking: boolean
   /** `null` = sessão sem boneco na tela (já há outras 3 mais recentes). */
   slot: number | null
 }
@@ -97,23 +126,27 @@ export class SessionTracker {
   apply(e: HookEvent, now: number): void {
     const prev = this.sessions.get(e.session_id)
     if (e.hook_event_name === 'UserPromptSubmit' && prev?.state === 'shredding' && now - prev.at < BLOCK_RACE_MS) return
-    const state = this.next(e, prev)
-    if (state === null) return
+    const step = this.next(e, prev)
+    if (step === null) return
     if (e.hook_event_name === 'SessionEnd') return this.remove(e.session_id)
-    const s = prev ?? { state, at: now, slot: null }
-    s.state = state
+    const s = prev ?? { ...step, at: now, slot: null }
+    s.state = step.state
+    s.asking = step.asking
     s.at = now
     this.sessions.set(e.session_id, s)
     s.slot ??= this.freeSlot() ?? this.bump()
   }
 
-  /** Os bonequinhos agora: sessões paradas há 3 min ficam em idle; há 30 min, vão embora. A fragmentadora dura 8 s. */
+  /**
+   * Os bonequinhos agora: sessões paradas há 3 min ficam em idle; há 30 min, vão embora. A fragmentadora dura 8 s. Com
+   * uma pergunta esperando, a placa fica até a resposta (ou até `ASKING_GONE_AFTER_MS`).
+   */
   crew(now: number): CrewMember[] {
-    for (const [id, s] of this.sessions) if (now - s.at >= GONE_AFTER_MS) this.remove(id)
+    for (const [id, s] of this.sessions) if (now - s.at >= (s.asking ? ASKING_GONE_AFTER_MS : GONE_AFTER_MS)) this.remove(id)
     const crew: CrewMember[] = []
     for (const s of this.sessions.values()) {
       if (s.slot === null) continue
-      const rested = now - s.at >= IDLE_AFTER_MS || (s.state === 'shredding' && now - s.at >= SHRED_MS)
+      const rested = !s.asking && (now - s.at >= IDLE_AFTER_MS || (s.state === 'shredding' && now - s.at >= SHRED_MS))
       crew.push({ slot: s.slot, state: rested ? 'idle' : s.state })
     }
     crew.sort((a, b) => a.slot - b.slot)
@@ -132,9 +165,14 @@ export class SessionTracker {
     return null
   }
 
-  /** Tira o boneco da sessão com o evento mais antigo e devolve o slot dele. */
+  /**
+   * Tira o boneco da sessão com o evento mais antigo e devolve o slot dele. Quem espera uma resposta só cede o lugar se
+   * todos estiverem esperando: a pergunta parada há mais tempo não pode sumir da tela por isso.
+   */
   private bump(): number {
-    const oldest = this.slotted().reduce((a, b) => (b.at < a.at ? b : a))
+    const slotted = this.slotted()
+    const free = slotted.filter((s) => !s.asking)
+    const oldest = (free.length > 0 ? free : slotted).reduce((a, b) => (b.at < a.at ? b : a))
     const slot = oldest.slot!
     oldest.slot = null
     return slot
@@ -152,27 +190,39 @@ export class SessionTracker {
     if (this.slotted().length === 0) this.lastSlot = s.slot
   }
 
-  private next(e: HookEvent, prev: Session | undefined): BuddyState | null {
+  /** O próximo estado da sessão, e se ele espera uma resposta. `null` = o evento não muda nada. */
+  private next(e: HookEvent, prev: Session | undefined): { state: BuddyState; asking: boolean } | null {
+    const to = (state: BuddyState, asking = false) => ({ state, asking })
     switch (e.hook_event_name) {
       case 'SessionStart':
         // Também chega depois de /compact e ao retomar uma sessão: aí ela continua no que estava.
-        return prev ? prev.state : 'idle'
+        return prev ? to(prev.state, prev.asking) : to('idle')
       case 'UserPromptSubmit':
-        return 'thinking'
+        return to('thinking')
       case 'PreToolUse':
-        return toolToState(e.tool_name!)
+        return QUESTION_TOOLS.has(e.tool_name!) ? to('waving', true) : to(toolToState(e.tool_name!))
       case 'PostToolUse':
-        // Entre uma ferramenta e outra, continua na última animação.
-        return prev ? prev.state : null
+        if (!prev) return null
+        // Depois da resposta (ou da permissão dada e da ferramenta rodando), o Claude Code volta a pensar. Sem pergunta,
+        // continua na última animação, sem piscar entre uma ferramenta e outra.
+        return prev.asking ? to('thinking') : to(prev.state)
       case 'Notification':
-        return 'waving'
+        return this.notified(e.notification_type, prev)
       case 'StopFailure':
-        return 'dizzy'
+        return to('dizzy')
       case GUARD_EVENT:
-        return 'shredding'
+        return to('shredding')
       case 'Stop':
       case 'SessionEnd':
-        return 'idle'
+        return to('idle')
     }
+  }
+
+  private notified(type: string | undefined, prev: Session | undefined): { state: BuddyState; asking: boolean } | null {
+    if (type !== undefined && ASKING_NOTIFICATIONS.has(type)) return { state: 'waving', asking: true }
+    // O idle_prompt também chega com a pergunta aberta há 60 s: não tira a placa. Sem tipo (Claude Code antigo), acena
+    // como antes.
+    if (type === undefined || type === 'idle_prompt') return { state: 'waving', asking: prev?.asking ?? false }
+    return null
   }
 }

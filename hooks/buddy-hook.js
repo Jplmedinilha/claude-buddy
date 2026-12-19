@@ -30,11 +30,13 @@ process.stdin.on('end', () => {
   } catch {
     return quit()
   }
-  // Só o necessário: o tool_input pode trazer o conteúdo inteiro de arquivos.
+  // Só o necessário: o tool_input pode trazer o conteúdo inteiro de arquivos. Do Notification, só o tipo (é uma lista
+  // fixa de nomes); o texto do aviso fica de fora.
   const body = JSON.stringify({
     hook_event_name: event.hook_event_name,
     session_id: event.session_id,
     tool_name: event.tool_name,
+    notification_type: event.notification_type,
     config_dir: CONFIG_DIR
   })
   const req = http.request(

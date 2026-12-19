@@ -45,6 +45,8 @@ export interface HookEvent {
   hook_event_name: (typeof HOOK_EVENTS)[number] | typeof GUARD_EVENT
   session_id: string
   tool_name?: string
+  /** Tipo do `Notification` (`permission_prompt`, `idle_prompt`…). Nunca o texto do aviso. Ausente em hook antigo. */
+  notification_type?: string
   /** Pasta da conta do Claude Code que mandou o evento. Ausente (hook antigo) = `~/.claude`. */
   config_dir?: string
 }

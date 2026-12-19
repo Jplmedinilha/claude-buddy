@@ -80,6 +80,17 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
 - Clicar na barra de tarefas a traz para a frente: `placement.ts` chama `moveTop()` a cada 500 ms, só nesse modo.
 - Em tela cheia a faixa some (`setFullscreen`): o PowerShell manda `fullscreen 0|1`, só com o modo ligado.
 
+### Placa "EI!" (pergunta esperando resposta)
+
+- `AskUserQuestion`/`ExitPlanMode` no `PreToolUse` e os `Notification` de pergunta (`ASKING_NOTIFICATIONS`:
+  `permission_prompt`, `elicitation_dialog`…) põem a sessão em `waving` com `asking`. Assim ela não descansa depois de
+  `IDLE_AFTER_MS`, só sai com o próximo evento da sessão e vai embora só depois de `ASKING_GONE_AFTER_MS` (12 h). Também
+  não cede o boneco a uma sessão nova.
+- O `PostToolUse` depois da resposta volta a `thinking`, e não à última animação (que seria a placa).
+- O `idle_prompt` (terminou, 60 s sem digitar) e o `Notification` sem tipo (Claude Code antigo) acenam e descansam como
+  qualquer estado. Os tipos informativos (`auth_success`, `agent_completed`…) não mexem no boneco.
+- O Claude Code não avisa quando o usuário cancela a pergunta com `Esc`: a placa fica até o próximo prompt.
+
 ### Vários bonecos
 
 - O main decide **quem** aparece: `SessionTracker.crew()` devolve um `CrewMember` (`slot` + estado) por sessão, até o máximo das configurações (`setMax`, de 1 a `BUDDY_LIMIT` = 6, padrão 3). O slot fixa a cor (`TINTS`, uma por slot) enquanto a sessão existir.
@@ -277,7 +288,8 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
   - Registrado com `async: true` (`mergeHooks`): o Claude Code não espera por ele. Em máquina com antivírus corporativo, só
     abrir o `node` leva mais de 1 s, e o hook síncrono atrasava cada ferramenta (às vezes estourava o `timeout`). Hook
     antigo, sem o `async`, é atualizado ao abrir o app e quando aparece uma conta (`upgradeEverywhere`), sem mudar o comando.
-  - Repassa só `hook_event_name`, `session_id`, `tool_name` e `config_dir` (o argumento do comando, a pasta da conta). Nunca o `tool_input`.
+  - Repassa só `hook_event_name`, `session_id`, `tool_name`, `notification_type` e `config_dir` (o argumento do comando, a
+    pasta da conta). Nunca o `tool_input` nem o `message` do `Notification`.
   - O main embute o hook via `?raw` e copia para `%APPDATA%\claude-buddy\buddy-hook.js`.
 - **Filtro (`hooks/buddy-guard.js`):**
   - CommonJS e sem dependências, como o outro hook. Nunca escreve em stdout.

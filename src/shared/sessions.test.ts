@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ASKING_GONE_AFTER_MS,
   BLOCK_RACE_MS,
   GONE_AFTER_MS,
   IDLE_AFTER_MS,
@@ -51,6 +52,11 @@ describe('parseHookEvent', () => {
       tool_name: undefined
     })
   })
+  it('do Notification, guarda só o tipo (nunca o texto do aviso)', () => {
+    expect(
+      parseHookEvent({ hook_event_name: 'Notification', session_id: 's1', notification_type: 'permission_prompt', message: 'x' })
+    ).toEqual({ hook_event_name: 'Notification', session_id: 's1', tool_name: undefined, notification_type: 'permission_prompt' })
+  })
   it('aceita a pasta da conta (config_dir), mesmo com mais de 200 caracteres', () => {
     const dir = 'C:/Users/ana/' + 'pasta-longa/'.repeat(30) + '.claude-my'
     expect(dir.length).toBeGreaterThan(200)
@@ -67,7 +73,9 @@ describe('parseHookEvent', () => {
     ['sessão vazia', { hook_event_name: 'Stop', session_id: '' }],
     ['sessão gigante', { hook_event_name: 'Stop', session_id: 'x'.repeat(300) }],
     ['ferramenta que não é texto', { hook_event_name: 'PreToolUse', session_id: 's', tool_name: 3 }],
-    ['PreToolUse sem ferramenta', { hook_event_name: 'PreToolUse', session_id: 's' }]
+    ['PreToolUse sem ferramenta', { hook_event_name: 'PreToolUse', session_id: 's' }],
+    ['tipo de aviso que não é texto', { hook_event_name: 'Notification', session_id: 's', notification_type: 1 }],
+    ['tipo de aviso gigante', { hook_event_name: 'Notification', session_id: 's', notification_type: 'x'.repeat(300) }]
   ])('recusa %s', (_why, json) => {
     expect(parseHookEvent(json)).toBeNull()
   })
@@ -282,6 +290,100 @@ describe('SessionTracker', () => {
     expect(states(t, IDLE_AFTER_MS)).toEqual({ 0: 'idle', 1: 'idle' })
     t.apply(ev('PreToolUse', 'b', 'Read'), IDLE_AFTER_MS)
     expect(t.crew(GONE_AFTER_MS)).toEqual([{ slot: 1, state: 'idle' }])
+  })
+})
+
+describe('SessionTracker: pergunta esperando resposta', () => {
+  const states = (t: SessionTracker, now: number): Record<number, string> =>
+    Object.fromEntries(t.crew(now).map((m) => [m.slot, m.state]))
+  const notify = (notification_type?: string, session_id = 'a'): HookEvent => ({
+    hook_event_name: 'Notification',
+    session_id,
+    notification_type
+  })
+
+  it.each(['AskUserQuestion', 'ExitPlanMode'])('%s levanta a placa na hora, e ela fica depois de 10 min', (tool) => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', tool), 0)
+    expect(states(t, 0)).toEqual({ 0: 'waving' })
+    expect(states(t, 10 * 60_000)).toEqual({ 0: 'waving' })
+    expect(states(t, GONE_AFTER_MS + 1)).toEqual({ 0: 'waving' })
+  })
+
+  it.each(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input'])(
+    'Notification %s: a placa fica até a resposta',
+    (type) => {
+      const t = new SessionTracker()
+      t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+      t.apply(notify(type), 6_000)
+      expect(states(t, 6_000 + IDLE_AFTER_MS * 10)).toEqual({ 0: 'waving' })
+    }
+  )
+
+  it('a resposta tira a placa: o PostToolUse volta a pensar, e o próximo evento vale', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 0)
+    t.apply(ev('PostToolUse', 'a', 'AskUserQuestion'), 60_000)
+    expect(states(t, 60_000)).toEqual({ 0: 'thinking' })
+    t.apply(ev('PreToolUse', 'a', 'Edit'), 61_000)
+    t.apply(ev('PostToolUse', 'a', 'Edit'), 62_000)
+    expect(states(t, 62_000)).toEqual({ 0: 'hammering' })
+    expect(states(t, 62_000 + IDLE_AFTER_MS)).toEqual({ 0: 'idle' })
+  })
+
+  it('permissão dada: o PostToolUse da ferramenta não deixa a placa de pé', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'Bash'), 0)
+    t.apply(notify('permission_prompt'), 6_000)
+    t.apply(ev('PostToolUse', 'a', 'Bash'), 20_000)
+    expect(states(t, 20_000)).toEqual({ 0: 'thinking' })
+  })
+
+  it('idle_prompt (terminou e ninguém digitou) acena um pouco e descansa, como antes', () => {
+    const t = new SessionTracker()
+    t.apply(ev('Stop'), 0)
+    t.apply(notify('idle_prompt'), 60_000)
+    expect(states(t, 60_000)).toEqual({ 0: 'waving' })
+    expect(states(t, 60_000 + IDLE_AFTER_MS)).toEqual({ 0: 'idle' })
+  })
+
+  it('idle_prompt com a pergunta aberta não tira a placa', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 0)
+    t.apply(notify('idle_prompt'), 60_000)
+    expect(states(t, 60_000 + IDLE_AFTER_MS * 10)).toEqual({ 0: 'waving' })
+  })
+
+  it('Notification sem tipo (Claude Code antigo) acena e descansa depois de 3 min', () => {
+    const t = new SessionTracker()
+    t.apply(notify(), 0)
+    expect(states(t, IDLE_AFTER_MS - 1)).toEqual({ 0: 'waving' })
+    expect(states(t, IDLE_AFTER_MS)).toEqual({ 0: 'idle' })
+  })
+
+  it('Notification informativa (login feito, agente terminou) não mexe no boneco', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'Read'), 0)
+    t.apply(notify('auth_success'), 1)
+    t.apply(notify('agent_completed'), 2)
+    expect(states(t, 2)).toEqual({ 0: 'reading' })
+  })
+
+  it('o teto: terminal fechado sem SessionEnd não deixa a placa para sempre', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 0)
+    t.apply(ev('PreToolUse', 'b', 'Read'), ASKING_GONE_AFTER_MS - 1)
+    expect(states(t, ASKING_GONE_AFTER_MS - 1)).toEqual({ 0: 'waving', 1: 'reading' })
+    expect(states(t, ASKING_GONE_AFTER_MS)).toEqual({ 1: 'reading' })
+  })
+
+  it('sem lugar para todos, quem espera resposta não cede o boneco', () => {
+    const t = new SessionTracker()
+    t.apply(ev('PreToolUse', 'a', 'AskUserQuestion'), 0)
+    t.apply(ev('PreToolUse', 'b', 'Bash'), 1)
+    t.apply(ev('PreToolUse', 'c', 'Read'), 2)
+    t.apply(ev('PreToolUse', 'd', 'Edit'), 3)
+    expect(states(t, 3)).toEqual({ 0: 'waving', 1: 'hammering', 2: 'reading' })
   })
 })
 

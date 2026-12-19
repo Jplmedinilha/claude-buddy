@@ -11,7 +11,13 @@ const SIGN = [
   'OwkkkwwkwwkwO',
   'OOOOOOOOOOOOO'
 ]
-const STICK = Array.from({ length: 14 }, () => 'b')
+/**
+ * A vareta balança presa na mão: a metade de baixo fica parada ao lado da mão, e só a de cima (com a placa) vai para o
+ * lado. Antes ela inteira deslizava, e num dos quadros a mão segurava o vazio.
+ */
+const STICK_LOW = Array.from({ length: 8 }, () => 'b')
+const STICK_HIGH = Array.from({ length: 7 }, () => 'b')
+const STICK_X = 23
 const HOLD = ['.o', '.o', 'o.'] // mão na vareta, braço descendo até o ombro
 
 const WAVE_DOWN: Layer = { px: ARM, ...LEFT_HAND }
@@ -20,7 +26,8 @@ const WAVE_UP: Layer = { px: ['o.', '.o'], x: LEFT_HAND.x - 1, y: LEFT_HAND.y - 
 const frame = (dx: number, wave: Layer) =>
   compose(
     ...standing(),
-    { px: STICK, x: 23 + dx, y: 10 },
+    { px: STICK_LOW, x: STICK_X, y: 17 },
+    { px: STICK_HIGH, x: STICK_X + dx, y: 10 },
     { px: SIGN, x: 17 + dx, y: 3 },
     { px: HOLD, x: 21, y: 24 },
     wave
