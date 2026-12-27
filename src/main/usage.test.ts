@@ -17,6 +17,7 @@ import {
   parseUsage,
   POLL_MS,
   readToken,
+  TOKEN_CHECK_MS,
   USAGE_URL,
   freshMemory,
   type FetchResult
@@ -326,12 +327,52 @@ describe('createUsagePoller', () => {
     poller.stop()
   })
 
-  it('401 mostra login expirado e volta sozinho quando o token é renovado', async () => {
-    const { snaps, poller } = setup([{ kind: 'auth' }])
+  describe('401 (token vencido com o computador desligado)', () => {
+    function expired() {
+      vi.useFakeTimers()
+      vi.setSystemTime(1_000)
+      const snaps: UsageSnapshot[] = []
+      const login = { token: 'velho' }
+      const fetchUsage = vi.fn(async (t: string): Promise<FetchResult> => (t === 'velho' ? { kind: 'auth' } : ok))
+      const poller = createUsagePoller({ onSnapshot: (s) => snaps.push(s), readToken: () => login.token, fetchUsage })
+      return { snaps, login, fetchUsage, poller }
+    }
+
+    it('não insiste com o token recusado, nem com eventos, e consulta logo que ele é renovado', async () => {
+      const { snaps, login, fetchUsage, poller } = expired()
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      poller.nudge()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(snaps.at(-1)?.status).toBe('auth')
+      expect(fetchUsage).toHaveBeenCalledTimes(1)
+      login.token = 'novo'
+      await vi.advanceTimersByTimeAsync(TOKEN_CHECK_MS)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      expect(snaps.at(-1)?.status).toBe('ok')
+      poller.stop()
+    })
+
+    it('tenta o mesmo token de novo depois de 15 min, ou na hora com o "Atualizar agora"', async () => {
+      const { fetchUsage, poller } = expired()
+      await vi.advanceTimersByTimeAsync(MAX_BACKOFF_MS)
+      expect(fetchUsage).toHaveBeenCalledTimes(2)
+      poller.refresh()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetchUsage).toHaveBeenCalledTimes(3)
+      poller.stop()
+    })
+  })
+
+  it('números lidos do disco aparecem na hora, antes da consulta', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const memory = freshMemory()
+    memory.snap = { status: 'loading', ...parseUsage(API), updatedAt: 500 }
+    const snaps: UsageSnapshot[] = []
+    const poller = createUsagePoller({ onSnapshot: (s) => snaps.push(s), readToken: () => 'tok', fetchUsage: async () => ok, memory })
+    expect(snaps).toEqual([memory.snap])
     await vi.advanceTimersByTimeAsync(0)
-    expect(snaps.at(-1)?.status).toBe('auth')
-    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
-    expect(snaps.at(-1)?.status).toBe('ok')
+    expect(snaps.at(-1)).toMatchObject({ status: 'ok', updatedAt: 1_000 })
     poller.stop()
   })
 

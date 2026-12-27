@@ -19,6 +19,8 @@ export const LIMITED_MS = 5 * 60_000
 export const MAX_BACKOFF_MS = 15 * 60_000
 /** O vigia só consulta se a consulta combinada atrasou mais que isso (timer perdido ao suspender, por exemplo). */
 export const LATE_MS = 30_000
+/** Com o token recusado (401), de quanto em quanto tempo relê o arquivo de login à espera do token renovado. */
+export const TOKEN_CHECK_MS = 30_000
 const TIMEOUT_MS = 15_000
 
 /** O login de uma conta do Claude Code (por padrão, `~/.claude`). */
@@ -162,6 +164,8 @@ export interface PollMemory {
   blockedUntil: number
   /** Epoch ms da última consulta à API: os eventos não adiantam a próxima para antes de `POLL_MS` depois dela. */
   lastRequestAt: number
+  /** O token que levou 401: consultar de novo com ele só gastaria o limite do endpoint. Só em memória, nunca em disco. */
+  rejectedToken: string | null
 }
 
 /** A memória de uma conta que nunca foi consultada. */
@@ -170,7 +174,8 @@ export const freshMemory = (): PollMemory => ({
   failures: 0,
   nextAt: 0,
   blockedUntil: 0,
-  lastRequestAt: 0
+  lastRequestAt: 0,
+  rejectedToken: null
 })
 
 /** O motivo de uma falha só vale para ela: qualquer resultado novo o apaga. */
@@ -192,8 +197,10 @@ interface PollerDeps {
  * Consulta o uso agora (ou quando a memória da conta mandar) e depois a cada 2 min com o Claude Code em uso, ou 5 min
  * parado. Cada evento dos hooks (`nudge`) adianta a próxima consulta, sem passar de uma a cada `POLL_MS`. Erro de
  * rede/servidor: mantém os últimos dados e espera cada vez mais. 429: espera o que o servidor pediu, também no "Atualizar
- * agora". Sem token ou 401: avisa e segue no ritmo normal, porque o Claude Code pode renovar o login a qualquer momento e
- * o arquivo é relido a cada consulta.
+ * agora". Sem token: avisa e segue no ritmo normal, porque o arquivo é relido a cada consulta. 401 (comum ao ligar o
+ * computador: o token venceu com ele desligado): só relê o arquivo a cada `TOKEN_CHECK_MS` e consulta quando o Claude Code
+ * renovar o token. Insistir com o token vencido acabava em 429. O mesmo token só volta a ser tentado depois de
+ * `MAX_BACKOFF_MS`, para um 401 passageiro não prender o card.
  */
 export function createUsagePoller({
   onSnapshot,
@@ -229,14 +236,18 @@ export function createUsagePoller({
     try {
       const token = read()
       if (!token) emit({ ...withoutFailure(m.snap), status: 'no-token' })
+      else if (token === m.rejectedToken && now() - m.lastRequestAt < MAX_BACKOFF_MS) delay = TOKEN_CHECK_MS
       else {
         m.lastRequestAt = now()
+        m.rejectedToken = null
         const r = await get(token)
         if (r.kind === 'ok') {
           m.failures = 0
           emit({ status: 'ok', ...r.usage, updatedAt: now() })
         } else if (r.kind === 'auth') {
           m.failures = 0
+          m.rejectedToken = token
+          delay = TOKEN_CHECK_MS
           emit({ ...withoutFailure(m.snap), status: 'auth' })
         } else {
           m.failures++
@@ -256,14 +267,17 @@ export function createUsagePoller({
     }
   }
 
-  // Conta já vista: mostra o que se sabia dela e só consulta quando estava combinado.
-  if (m.snap.status !== 'loading') onSnapshot(m.snap)
+  // Conta já vista (ou lida do disco): mostra o que se sabia dela e só consulta quando estava combinado.
+  if (m.snap.status !== 'loading' || m.snap.updatedAt !== null) onSnapshot(m.snap)
   const wait = m.nextAt - now()
   if (wait > 0) schedule(wait)
   else void poll()
   return {
     refresh: (): void => {
-      if (now() >= m.blockedUntil) void poll()
+      if (now() < m.blockedUntil) return
+      // Pedido à mão: vale tentar até o token recusado.
+      m.rejectedToken = null
+      void poll()
     },
     /**
      * O Claude Code desta conta mandou um evento: o uso está mudando. Adianta a próxima consulta para daqui a pouco, mas

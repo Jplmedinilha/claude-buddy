@@ -133,6 +133,12 @@ PowerShell (mídia, registro, tela cheia, janelas) ─▶ main (media.ts)   │ 
   `retry-after` como veio (`limitedMs`). Um vigia (`check()`, a cada 60 s e ao voltar da suspensão ou do bloqueio da tela)
   consulta se a consulta combinada atrasou. O `poll` usa `try/finally`: exceção nenhuma para o ciclo. O card só diz
   "Desatualizado" com números de mais de 10 min (`STALE_AFTER_MS`).
+- **Token recusado (401):** comum ao ligar o computador, porque o token venceu com ele desligado. O poller guarda o token
+  recusado (`rejectedToken`, só em memória), relê o arquivo de login a cada 30 s (`TOKEN_CHECK_MS`) e só consulta quando o
+  token mudar, no "Atualizar agora" ou depois de 15 min. Insistir com o token vencido acabava em 429.
+- **Memória em disco (`main/usageCache.ts`):** os números, a hora deles e o fim da pausa do 429 de cada conta ficam em
+  `%APPDATA%\claude-buddy\usage-cache.json`, nunca o token. Ao abrir, voltam como `loading` ou `limited`, nunca `ok` (não
+  disparam alerta nem a festa do reset). Janela que já resetou perde o número.
 - **O nome vai grudado nos números:** `UsageSnapshot.account` sai do mesmo `onSnapshot` do poller daquela conta, então o card nunca mostra os números de uma conta com o nome de outra. Com uma conta só, o campo não vai.
 - **Filtro por conta:** cada `settings.json` recebe o comando do hook com a pasta da conta (`node "<hook>" "<pasta>"`), e o hook a repassa em `config_dir`. O main ignora eventos de outra conta (`isFromAccount`). Evento sem `config_dir` (hook antigo) conta como `~/.claude`. Caminhos comparam com `sameDir`: sem diferença de maiúsculas, `\` igual a `/`, sem barra no fim.
 - **Bandeja montada a cada abertura** (`popUpContextMenu` no clique direito): a lista de contas e o estado da integração sempre atuais. A integração só conta como instalada numa conta se o comando leva a pasta dela (`commandDir`).

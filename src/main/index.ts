@@ -64,6 +64,7 @@ import {
 } from '../shared/prefs'
 import { usageAlerts, type AlertMemory } from '../shared/alerts'
 import { startEventServer } from './events'
+import { loadUsageCache, saveUsageCache } from './usageCache'
 import { createRoutedFetch, createUsagePoller, credentialsPath, freshMemory, readToken, type FetchImpl, type PollMemory } from './usage'
 import { findAccounts } from './accounts'
 import { chooseAccount, isFromAccount, normalizeDir, sameDir, type Account } from '../shared/accounts'
@@ -233,9 +234,11 @@ if (!app.requestSingleInstanceLock()) {
     let poller: ReturnType<typeof createUsagePoller> | null = null
     /**
      * O que cada conta já sabe (números, erros seguidos, próxima consulta, pausa pedida pelo servidor). Voltar para uma
-     * conta mostra os números dela na hora e não consulta antes do combinado: consultar a cada troca levava ao 429.
+     * conta mostra os números dela na hora e não consulta antes do combinado: consultar a cada troca levava ao 429. Os
+     * números e a pausa ficam também em disco, para valer depois de reiniciar o computador.
      */
-    const memories = new Map<string, PollMemory>()
+    const usageFile = join(app.getPath('userData'), 'usage-cache.json')
+    const memories = mock ? new Map<string, PollMemory>() : loadUsageCache(usageFile)
     /**
      * Sessão do Chromium só para a saída direta, sem o proxy do sistema. Criada na primeira consulta; se o `setProxy`
      * falhar, tenta de novo na próxima.
@@ -275,7 +278,10 @@ if (!app.requestSingleInstanceLock()) {
       poller = createUsagePoller({
         readToken: () => (acc ? readToken(credentialsPath(acc.dir)) : null),
         fetchUsage: usageFetch,
-        onSnapshot: (u) => onUsage({ ...u, account: labelOf(acc) }),
+        onSnapshot: (u) => {
+          onUsage({ ...u, account: labelOf(acc) })
+          if (u.status === 'ok' || u.status === 'limited') saveUsageCache(usageFile, memories)
+        },
         memory: acc ? memoryOf(acc) : undefined
       })
     }
